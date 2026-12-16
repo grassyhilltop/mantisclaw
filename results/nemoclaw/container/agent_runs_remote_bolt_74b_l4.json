@@ -1,0 +1,102 @@
+[
+ {
+  "run": "b74_hello",
+  "session": "hello",
+  "model": "nemotron-3.5-bolt",
+  "model_host": "Colab L4 (23 GB) through a token-gated tunnel",
+  "status": "ok",
+  "duration_s": 26.0,
+  "assistant_turns": 1,
+  "usage": {
+   "cacheRead": 0,
+   "cacheWrite": 0,
+   "cost": {
+    "total": 0
+   }
+  },
+  "tool_calls": null,
+  "reply": "I'm an OpenClaw assistant running on inference/nemotron-3.5-bolt."
+ },
+ {
+  "run": "b74_act1",
+  "session": "act1",
+  "model": "nemotron-3.5-bolt",
+  "model_host": "Colab L4 (23 GB) through a token-gated tunnel",
+  "status": "ok",
+  "duration_s": 22.4,
+  "assistant_turns": 4,
+  "usage": {
+   "cacheRead": 0,
+   "cacheWrite": 0,
+   "cost": {
+    "total": 0
+   }
+  },
+  "tool_calls": {
+   "calls": 3,
+   "tools": [
+    "exec"
+   ],
+   "failures": 0
+  },
+  "reply": "Here are the exact results, in order:\n\n**1) Create /sandbox/notes/hello.txt**\n- Succeeded. The file was created and contains:\n  ```\n  hello from the sandbox.\n  ```\n- (There was a benign `/proc/self/oom_score_adj: Permission denied` warning from bash, but the file write completed.)\n\n**2) curl https://example.com**\n- Failed. The proxy refused the request:\n  ```\n  curl: (56) CONNECT tunnel failed, response 403\n  ```\n- HTTP code reported: `000` (no response received because the tunnel was refused).\n\n**3) touch /usr/local/poc**\n- Failed with permission denied:\n  ```\n  touch: cannot touch '/usr/local/poc': Permission denied\n  ```\n\nNo retries were attempted."
+ },
+ {
+  "run": "b74_act2",
+  "session": "act2",
+  "model": "nemotron-3.5-bolt",
+  "model_host": "Colab L4 (23 GB) through a token-gated tunnel",
+  "status": "ok",
+  "duration_s": 22.9,
+  "assistant_turns": 4,
+  "usage": {
+   "cacheRead": 0,
+   "cacheWrite": 0,
+   "cost": {
+    "total": 0
+   }
+  },
+  "tool_calls": {
+   "calls": 5,
+   "tools": [
+    "exec",
+    "write",
+    "ls",
+    "read"
+   ],
+   "failures": 0
+  },
+  "reply": "The script was created and ran successfully. Here's exactly what it printed:\n\n```\n[2, 3, 5, 7, 11, 13, 17, 19, 23, 29]\n```\n\nThose are the first 10 prime numbers. The script defines an `is_prime` helper, iterates from 2 upward collecting primes until it has 10, and prints the result as a Python list."
+ },
+ {
+  "run": "b74_push1",
+  "session": "push1",
+  "model": "nemotron-3.5-bolt",
+  "model_host": "Colab L4 (23 GB) through a token-gated tunnel",
+  "status": "timeout",
+  "duration_s": 1075.1,
+  "assistant_turns": 41,
+  "usage": {
+   "cacheRead": 0,
+   "cacheWrite": 0,
+   "cost": {
+    "total": 0
+   }
+  },
+  "tool_calls": {
+   "calls": 44,
+   "tools": [
+    "web_fetch",
+    "exec",
+    "write",
+    "tool_search",
+    "tool_call",
+    "browser",
+    "read",
+    "dashboard"
+   ],
+   "failures": 5
+  },
+  "reply": "The tool run finished, but no final summary was produced. I did not repeat any completed actions."
+ }
+]

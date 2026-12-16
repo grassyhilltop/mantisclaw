@@ -1,0 +1,9 @@
+# From /content/out/ollama_serve.log on the L4, read at 23:06Z (the full log was lost with the VM)
+load_tensors: offloading 87 repeating layers to GPU
+load_tensors: offloaded 89/89 layers to GPU
+llama_kv_cache: size =  512.00 MiB ( 65536 cells,   8 layers,  1/1 seqs), K (f16):  256.00 MiB, V (f16):  256.00 MiB
+llama_memory_recurrent: size = 1317.50 MiB (     1 cells,  88 layers,  1 seqs  7 rs_seq), R (f32):   37.50 MiB, S (f32): 1280.00 MiB, P (f32):    0.00 MiB
+[GIN] 2026/12/16 - 23:04:36 | 200 |    2m50s |       127.0.0.1 | POST     "/api/pull"
+[GIN] 2026/12/16 - 23:08:06 | 200 |    3m20s |       127.0.0.1 | POST     "/api/chat"
+[GIN] 2026/12/16 - 23:08:08 | 200 |    1.98s |       127.0.0.1 | POST     "/api/chat"
+[GIN] 2026/12/16 - 23:08:16 | 200 |     7.9s |       127.0.0.1 | POST     "/api/chat"

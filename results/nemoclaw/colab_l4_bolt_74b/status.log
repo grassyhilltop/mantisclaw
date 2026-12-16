@@ -1,0 +1,6 @@
+2026-12-16T23:00:32Z job start cap=100m idle=25m model=nemotron-3.5-bolt serve=1 tunnel=0
+2026-12-16T23:00:32Z ollama start
+2026-12-16T23:04:36Z ollama ok
+2026-12-16T23:04:36Z model start
+2026-12-16T23:08:57Z model ok
+2026-12-16T23:08:57Z serve mode: idle release 25 min after the last request in ollama_serve.log

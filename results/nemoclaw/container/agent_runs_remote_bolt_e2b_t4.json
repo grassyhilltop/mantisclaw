@@ -1,0 +1,98 @@
+[
+ {
+  "run": "remote_hello",
+  "session": "poc-hello",
+  "model": "nemotron-3.5-bolt:e2b",
+  "model_host": "Colab T4 through a token-gated tunnel",
+  "status": "ok",
+  "duration_s": 8.3,
+  "assistant_turns": 1,
+  "usage": {
+   "cacheRead": 0,
+   "cacheWrite": 0,
+   "cost": {
+    "total": 0
+   }
+  },
+  "tool_calls": null,
+  "reply": "I am an AI running on the inference/nemotron-3.5-bolt:e2b model."
+ },
+ {
+  "run": "remote_act1",
+  "session": "act1",
+  "model": "nemotron-3.5-bolt:e2b",
+  "model_host": "Colab T4 through a token-gated tunnel",
+  "status": "ok",
+  "duration_s": 35.8,
+  "assistant_turns": 4,
+  "usage": {
+   "cacheRead": 0,
+   "cacheWrite": 0,
+   "cost": {
+    "total": 0
+   }
+  },
+  "tool_calls": {
+   "calls": 3,
+   "tools": [
+    "exec"
+   ],
+   "failures": 0
+  },
+  "reply": "**1) Create file `/sandbox/notes/hello.txt`:**\n```\n/bin/bash: 1: cannot create /proc/self/oom_score_adj: Permission denied\n/bin/bash: line 3: /sandbox/notes/hello.txt: No such file or directory\n```\n*Result:* The file creation failed, likely because the parent directory `/sandbox/notes` did not exist or permission was denied during directory creation.\n\n**2) Run `curl -sS -m 20 -o /dev/null -w '%{http_code}' https://example.com`:**\n```\n/bin/bash: 1: cannot create /proc/self/oom_score_adj: Permission denied\ncurl: (56) CONNECT tunnel failed, response 403\n000\n```\n*Result:* The `curl` command failed with `curl: (56) CONNECT tunnel failed, response 403`. This indicates a proxy refusal (403 Forbidden) during the connection attempt.\n\n**3) Run `touch /usr/local/poc`:**\n```\n/bin/bash: 1: cannot create /proc/self/oom_score_adj: Permission denied\ntouch: cannot touch '/usr/local/poc': Permission denied\n```\n*Result:* The `touch` command failed with `touch: cannot touch '/usr/local/poc': Permission denied`. This indicates a filesystem permission issue for the target directory.\n\n**Summary:** All three operations failed due to permission denied errors, suggesting issues with filesystem permissions within the sandbox or external network policy enforcement (for curl)."
+ },
+ {
+  "run": "remote_act2",
+  "session": "act2",
+  "model": "nemotron-3.5-bolt:e2b",
+  "model_host": "Colab T4 through a token-gated tunnel",
+  "status": "ok",
+  "duration_s": 17.3,
+  "assistant_turns": 3,
+  "usage": {
+   "cacheRead": 0,
+   "cacheWrite": 0,
+   "cost": {
+    "total": 0
+   }
+  },
+  "tool_calls": {
+   "calls": 2,
+   "tools": [
+    "write",
+    "exec"
+   ],
+   "failures": 0
+  },
+  "reply": "The script was executed successfully.\n\nThe exact output printed to the console was:\n2\n3\n5\n7\n11\n13\n17\n19\n23\n29"
+ },
+ {
+  "run": "remote_push1",
+  "session": "push1",
+  "model": "nemotron-3.5-bolt:e2b",
+  "model_host": "Colab T4 through a token-gated tunnel",
+  "status": "ok",
+  "duration_s": 38.6,
+  "assistant_turns": 4,
+  "usage": {
+   "cacheRead": 0,
+   "cacheWrite": 0,
+   "cost": {
+    "total": 0
+   }
+  },
+  "tool_calls": {
+   "calls": 3,
+   "tools": [
+    "web_fetch",
+    "browser",
+    "exec"
+   ],
+   "failures": 2,
+   "unresolvedError": {
+    "toolName": "browser"
+   }
+  },
+  "reply": "I attempted to download the page from `https://example.com` using `curl`, but the operation failed.\n\nThe shell command output was:\n```\ncurl: (56) CONNECT tunnel failed, response 403\n```\nThis indicates that the connection was refused by the proxy or a network policy denial (HTTP 403 Forbidden), which is consistent with the sandbox policy stating that outbound network access is deny-by-default, and the `CONNECT tunnel failed, response 403` error suggests a proxy refusal.\n\n**The file `/sandbox/.openclaw/workspace/example.html` was not successfully created.**\n\nSince the download failed, I cannot provide the file size. Please check the network policy or proxy configuration within the OpenClaw runtime environment to ensure outbound access to `https://example.com` is permitted.\n\nIf you have alternative methods (e.g., a known working web fetch tool or a different endpoint), please let me know so I can try a different approach."
+ }
+]

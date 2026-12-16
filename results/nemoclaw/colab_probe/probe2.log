@@ -1,0 +1,31 @@
+## dockerd --iptables=false --bridge=none
+ Server Version: 29.10.2
+ Storage Driver: overlayfs
+ Cgroup Driver: cgroupfs
+ Cgroup Version: 2
+## docker run --network=host
+Unable to find image 'hello-world:latest' locally
+latest: Pulling from library/hello-world
+4f55086f7dd0: Pulling fs layer
+4f55086f7dd0: Download complete
+4f55086f7dd0: Pull complete
+d5e71e642bf5: Download complete
+## dockerd vfs storage
+ Server Version: 29.10.2
+ Storage Driver: vfs
+Unable to find image 'hello-world:latest' locally
+latest: Pulling from library/hello-world
+4f55086f7dd0: Pulling fs layer
+4f55086f7dd0: Verifying Checksum
+4f55086f7dd0: Download complete
+docker: failed to register layer: unshare: operation not permitted
+## landlock ABI (syscall 444, flag LANDLOCK_CREATE_RULESET_VERSION)
+landlock abi -1 Function not implemented
+## seccomp filter install (prctl) allowed?
+no_new_privs 0
+## clone newuser/newnet via unshare(2)
+CLONE_NEWUSER Operation not permitted
+CLONE_NEWNET Operation not permitted
+CLONE_NEWNS Operation not permitted
+CLONE_NEWPID Operation not permitted
+CLONE_NEWUTS Operation not permitted

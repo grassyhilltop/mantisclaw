@@ -1,0 +1,26 @@
+# `nemoclaw launch bolt-remote` driven through a pseudo-terminal, 16 Dec 2026 (spinner frames removed)
+(node:32288) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+  Launch timing: preExec=1254ms readinessAction=accepted
+│
+◇
+  (\/)  (\/)
+   \_\  /_/
+    ( o.o )
+    /|__|\
+OpenClaw 2026.10.5 (1b58cb9)
+Primary model down, fallback engaged: the show must crab on.
+[>7u openclaw tui - ws://127.0.0.1:18790 - agent main - session main
+ connecting | idle
+ agent main | session main | unknown | deliver:off | tokens ?
+────────────────────────────────────────────────────────────────────────────────
+ session agent:main:main
+⚠️ The AI service is having trouble. Please try again in a moment.
+ gateway connected | idle
+ agent main | session main | nemotron-3.5-bolt:e2b | deliver:off | tokens
+ 0/128k (0%)
+ connected | idle
+In one short sentence, what can you do in this sandbox?
+I can manage files, execute shell commands, and control the OpenClaw environment
+using a suite of specialized tools.
+ press ctrl+c again to exit

@@ -1,0 +1,374 @@
+2026-12-16T21:30:43Z
+[INFO] NemoClaw v1 is available: https://docs.nvidia.com/nemoclaw/v1/install. This script installs NemoClaw Classic.
+
+   ███╗   ██╗███████╗███╗   ███╗ ██████╗  ██████╗██╗      █████╗ ██╗    ██╗
+   ████╗  ██║██╔════╝████╗ ████║██╔═══██╗██╔════╝██║     ██╔══██╗██║    ██║
+   ██╔██╗ ██║█████╗  ██╔████╔██║██║   ██║██║     ██║     ███████║██║ █╗ ██║
+   ██║╚██╗██║██╔══╝  ██║╚██╔╝██║██║   ██║██║     ██║     ██╔══██║██║███╗██║
+   ██║ ╚████║███████╗██║ ╚═╝ ██║╚██████╔╝╚██████╗███████╗██║  ██║╚███╔███╔╝
+   ╚═╝  ╚═══╝╚══════╝╚═╝     ╚═╝ ╚═════╝  ╚═════╝╚══════╝╚═╝  ╚═╝ ╚══╝╚══╝
+
+  Launch OpenClaw in an OpenShell sandbox.  v0.0.148
+
+
+[1/3] Node.js
+  ──────────────────────────────────────────────────
+[INFO]  Node.js found: v22.23.5
+[INFO]  Runtime OK: Node.js v22.23.5, npm 10.9.9
+
+[2/3] NemoClaw CLI
+  ──────────────────────────────────────────────────
+[INFO]  Installer payload is not a persistent source checkout — installing from GitHub…
+[INFO]  Installing NemoClaw from GitHub…
+[INFO]  Resolved install ref: 753b48d393eeef9dcb51196545b07bf1ba784352
+[INFO]  Cloning NemoClaw source
+[INFO]  Preparing OpenClaw package
+[INFO]  Pre-extracting openclaw@2026.10.5 with system tar (GH-503 workaround)…
+[INFO]  openclaw pre-extracted successfully
+[INFO]  Installing NemoClaw dependencies
+OpenShell SDK 0.0.116: verified archive prepared for npm installation
+npm warn deprecated node-domexception@1.0.0: Use your platform's native DOMException instead
+
+added 543 packages, removed 2 packages, and audited 544 packages in 13s
+
+111 packages are looking for funding
+  run `npm fund` for details
+
+25 vulnerabilities (2 low, 14 moderate, 6 high, 3 critical)
+
+To address issues that do not require attention, run:
+  npm audit fix
+
+To address all issues (including breaking changes), run:
+  npm audit fix --force
+
+Run `npm audit` for details.
+OpenShell SDK 0.0.116: import OK
+[INFO]  Building NemoClaw CLI modules
+
+> nemoclaw@0.0.0 build:cli
+> npm run prune:retired-cli && npm run build:policy-boundary && npm run build:runner-boundary && tsc -p tsconfig.src.json && node --no-warnings scripts/lib/package-blueprint-runner-runtime.mts && node dist/lib/core/generate-build-identity.js && node dist/lib/inference/serving/generate-catalog.js && node dist/lib/cli/generate-oclif-metadata-manifest.js && if find nemoclaw-blueprint/scripts -name '*.ts' -print -quit | grep -q .; then tsc -p nemoclaw-blueprint/tsconfig.json; fi && node --no-warnings scripts/lib/normalize-package-bin-modes.mts
+
+
+> nemoclaw@0.0.0 prune:retired-cli
+> node -e "const fs = require('node:fs'); const suffixes = ['.js', '.js.map', '.d.ts', '.d.ts.map']; const prefixes = ['dist/commands/deploy', 'dist/lib/actions/deploy', 'dist/lib/actions/sandbox/agent/connect-shields-relock-notice', 'dist/lib/actions/sandbox/agent/passthrough-shields-warning', 'dist/lib/actions/sandbox/backup-shields-window', 'dist/lib/actions/sandbox/rebuild-shields-phase', 'dist/lib/actions/sandbox/rebuild-shields', 'dist/lib/domain/duration', 'dist/lib/inference/gateway/command-args', 'dist/lib/policy/merge', 'dist/lib/onboard/model-router-command', 'dist/lib/onboard/model-router-python', 'dist/lib/onboard/routed-inference', 'dist/lib/onboard/inference-providers/routed', 'dist/lib/onboard/inference-providers/routed-selection', 'dist/lib/onboard/runtime-provider/container-state-mutation', 'dist/lib/onboard/runtime-provider/docker-state-mutation', 'dist/lib/onboard/runtime-provider/persisted-engine-lifecycle', 'dist/lib/onboard/runtime-provider/podman-state-mutation', 'dist/lib/onboard/runtime-provider/state-mutation', 'dist/lib/state/mcp-lifecycle-lock/shields-timer-authority']; for (const prefix of prefixes) for (const suffix of suffixes) fs.rmSync(prefix + suffix, { force: true }); for (const directory of ['dist/commands/sandbox/shields', 'dist/lib/deploy', 'dist/lib/shields']) fs.rmSync(directory, { recursive: true, force: true });"
+
+
+> nemoclaw@0.0.0 build:policy-boundary
+> tsc --build nemoclaw/tsconfig.shared.json
+
+
+> nemoclaw@0.0.0 build:runner-boundary
+> node -e "require('node:fs').rmSync('nemoclaw/runner-dist', { recursive: true, force: true })" && tsc -p nemoclaw/tsconfig.runner.json
+
+(node:3607) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[INFO]  Building NemoClaw plugin
+
+added 80 packages, and audited 81 packages in 2s
+
+35 packages are looking for funding
+  run `npm fund` for details
+
+8 vulnerabilities (2 moderate, 3 high, 3 critical)
+
+To address issues that do not require attention, run:
+  npm audit fix
+
+To address all issues (including breaking changes), run:
+  npm audit fix --force
+
+Run `npm audit` for details.
+
+> nemoclaw-plugin@0.1.0 build
+> npm run clean && tsc
+
+
+> nemoclaw-plugin@0.1.0 clean
+> rm -rf dist/
+
+[INFO]  Linking NemoClaw CLI
+
+added 1 package, and audited 3 packages in 718ms
+
+found 0 vulnerabilities
+[INFO]  Created user-local shim at /root/.local/bin/nemoclaw
+[INFO]  Created user-local shim at /root/.local/bin/nemoclaw-acp
+[INFO]  Created user-local shim at /root/.local/bin/nemohermes
+[INFO]  Created user-local shim at /root/.local/bin/nemo-deepagents
+[INFO]  Verified: nemoclaw is available at /root/.local/bin/nemoclaw
+[INFO]  Installing OpenShell CLI
+[install] Detected Linux (x86_64)
+[install] Installing OpenShell from release 'v0.0.116'...
+[install] Downloading OpenShell release assets (this may take a minute)...
+[install] gh CLI download failed (auth may not be configured) — falling back to curl
+[install] Verifying SHA-256 checksum...
+openshell-x86_64-unknown-linux-musl.tar.gz: OK
+openshell-gateway-x86_64-unknown-linux-gnu.tar.gz: OK
+openshell-sandbox-x86_64-unknown-linux-musl.tar.gz: OK
+[install] openshell 0.0.116 installed
+[INFO]  Installed OpenShell gateway user service at /root/.config/systemd/user/nemoclaw-openshell-gateway.service
+[INFO]  Verified: nemoclaw is available at /root/.local/bin/nemoclaw
+
+[3/3] Onboarding
+  ──────────────────────────────────────────────────
+
+  Detected container runtime: docker
+[WARN]  Host preflight found warnings.
+  - Review remote/headless UI settings: Headless hosts often need explicit remote UI handling if you want browser access.
+    Prefer SSH port forwarding for remote browser access. If the dashboard needs an external origin, set `CHAT_UI_URL` to its HTTPS URL before onboarding.
+
+  Third-Party Software Notice - NemoClaw Installer
+  ──────────────────────────────────────────────────
+  NemoClaw is licensed under Apache 2.0 and automatically
+  retrieves, accesses or interacts with third-party software
+  and materials, including by deploying OpenClaw in an
+  OpenShell sandbox. Those retrieved materials are not
+  distributed with this software and are governed solely
+  by separate terms, conditions and licenses.
+  
+  You are solely responsible for finding, reviewing and
+  complying with all applicable terms, conditions, and
+  licenses, and for verifying the security, integrity and
+  suitability of any retrieved materials for your specific
+  use case.
+  
+  This software is provided "AS IS", without warranty of
+  any kind. The author makes no representations or
+  warranties regarding any third-party software, and
+  assumes no liability for any losses, damages, liabilities
+  or legal consequences from your use or inability to use
+  this software or any retrieved materials. Use this
+  software and the retrieved materials at your own risk.
+  
+  OpenClaw security guidance
+  https://docs.openclaw.ai/gateway/security
+
+  [non-interactive] Third-party software notice accepted via --yes-i-accept-third-party-software.
+[INFO]  Running nemoclaw onboard…
+(node:5906) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [non-interactive] Agent: OpenClaw
+
+  NemoClaw Onboarding
+  (non-interactive mode)
+  ===================
+
+  [1/8] Preflight checks
+  ──────────────────────────────────────────────────
+  ✓ Docker daemon: server 29.9.3
+  ⚠ Docker bridge container start probe inconclusive (reason: image_pull_failed).
+    Error response from daemon: unknown: failed to resolve reference "docker.io/library/busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662": unexpected status from HEAD request to https://registry-1.docker.io/v2/library/busybox/manifests/sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662: 429 Too Many Requests
+    Continuing to DNS probe for more specific diagnosis.
+  ⚠ Docker container DNS probe inconclusive (reason: image_pull_failed).
+    Error response from daemon: unknown: failed to resolve reference "docker.io/library/busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662": unexpected status from HEAD request to https://registry-1.docker.io/v2/library/busybox/manifests/sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662: 429 Too Many Requests
+    Proceeding; a later sandbox operation will surface a definitive failure.
+  ✓ Container runtime: docker
+  ✓ Container runtime resources: 4 vCPU / 15.7 GiB
+  ✓ openshell CLI: openshell 0.0.116
+  ✓ Port 8080 available (OpenShell gateway)
+  ⓘ Local NIM unavailable — no GPU detected
+  ⓘ Sandbox GPU: disabled (no NVIDIA GPU detected)
+  ✓ Memory OK: 16087 MB RAM + 0 MB swap
+
+  [2/8] Starting OpenShell gateway
+  ──────────────────────────────────────────────────
+  Starting OpenShell gateway via managed service...
+  OpenShell gateway managed service failed to start (systemctl --user daemon-reload failed: Failed to connect to bus: No such file or directory); using standalone fallback.
+  Logs: journalctl --user --unit nemoclaw-openshell-gateway --no-pager --lines=200
+  OpenShell gateway managed service could not be stopped (Failed to connect to bus: No such file or directory); standalone startup will verify gateway port ownership.
+  Starting OpenShell gateway...
+  Gateway log: /root/.local/state/nemoclaw/openshell-docker-gateway/openshell-gateway.log
+  ⚠ Could not verify sandbox bridge reachability.
+    This does not prove the gateway is unreachable; continuing.
+    Error response from daemon: unknown: failed to resolve reference "docker.io/library/busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662": unexpected status from HEAD request to https://registry-1.docker.io/v2/library/busybox/manifests/sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662: 429 Too Many Requests
+  ✓ Docker-driver gateway is healthy
+
+  [3/8] Configuring inference provider
+  ──────────────────────────────────────────────────
+
+  [3/8] Configuring inference provider
+  ──────────────────────────────────────────────────
+  [non-interactive] Provider: ollama
+  ✓ Using Ollama on localhost:11434 (proxy on :11435)
+  Loading Ollama model: nemotron-3.5-bolt:e2b
+  Chat Completions API validation timed out; retrying in 5s...
+  Chat Completions API validation timed out; retrying in 15s...
+  Chat Completions API validation timed out; retrying in 30s...
+  Chat Completions API available — OpenClaw will use openai-completions.
+  ✓ Using Ollama runtime context length: 65536 tokens
+
+  ──────────────────────────────────────────────────
+  Review configuration
+  ──────────────────────────────────────────────────
+  Provider:      ollama-local
+  Model:         nemotron-3.5-bolt:e2b
+  API key:       (not required for ollama-local)
+  Web search:    disabled
+  Managed tools: none
+  Messaging:     none
+  Sandbox name:  bolt-claw
+  Note:          Sandbox build typically takes 5–15 minutes on this host.
+  ──────────────────────────────────────────────────
+  Web search and messaging channels will be prompted next.
+  ⏳ Still working on Provider selection… (237s elapsed)
+
+  [4/8] Setting up inference provider
+  ──────────────────────────────────────────────────
+  ⚠ Local Ollama is responding on 127.0.0.1, but the Docker container reachability check failed for http://host.openshell.internal:11435. This may be a Docker networking issue — the sandbox uses a different network path and may still work.
+  Diagnostic: host.openshell.internal resolved to: 172.17.0.1. Retried 3 times over ~4s.
+  The auth proxy is healthy on the host — continuing. The sandbox uses a different network path and may work correctly.
+  Priming Ollama model: nemotron-3.5-bolt:e2b
+  ✓ Inference route set: ollama-local / nemotron-3.5-bolt:e2b
+
+  [5/8] Messaging channels
+  ──────────────────────────────────────────────────
+  [non-interactive] No complete messaging channel inputs configured. Skipping.
+
+  [6/8] Creating sandbox
+  ──────────────────────────────────────────────────
+  Creating sandbox 'bolt-claw' (this takes a few minutes on first run)...
+✓ Updated provider nemoclaw-local-v1-c9fd0eb7f00701062a7669d1
+  Building sandbox image...
+  ⏳ Still working on Sandbox creation… (30s elapsed)
+  Applying managed startup profile to the verified sandbox...
+  ✓ Applied the managed startup profile
+  Committing managed startup shared state...
+  ✓ Committed managed startup shared state
+  ✓ Released the managed startup hold
+  ✓ Revalidated the managed startup sandbox identity
+(node:5906) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+  ⏳ Still working on Sandbox creation… (68s elapsed)
+  Waiting for sandbox to become ready...
+  Activating corporate CA trust in the OpenShell supervisor...
+  ✓ Sandbox 'bolt-claw' created
+  Obsolete sandbox image retirement skipped: no-owned-image
+
+  [7/8] Setting up OpenClaw inside sandbox
+  ──────────────────────────────────────────────────
+
+  [8/8] Policy presets
+  ──────────────────────────────────────────────────
+  [non-interactive] Policy tier: balanced
+  [non-interactive] Applying policy presets: npm, pypi, huggingface, brew-balanced, openclaw-pricing
+  Effective egress that would be opened:
+    policy 'npm_yarn':
+      - registry.npmjs.org:443 (access: full, tls: skip)
+      - registry.yarnpkg.com:443 (access: full, tls: skip)
+      binaries:
+        - /usr/local/bin/npm*
+        - /usr/local/bin/npx*
+        - /usr/local/bin/node*
+        - /usr/local/bin/yarn*
+        - /usr/bin/npm*
+        - /usr/bin/node*
+  OpenClaw npm compatibility scope while this preset is active:
+    registry.npmjs.org:443 for /usr/local/bin/openclaw changes from inspected GET-only REST to full L4 pass-through (HTTP methods and paths are not inspected).
+    Removing the npm preset restores the exact reviewed GET-only baseline route.
+  Effective egress that would be opened:
+    policy 'pypi':
+      - pypi.org:443 (protocol: rest, enforcement: enforce)
+          allow: GET  /**
+          allow: HEAD  /**
+      - files.pythonhosted.org:443 (protocol: rest, enforcement: enforce)
+          allow: GET  /**
+          allow: HEAD  /**
+      binaries:
+        - /usr/bin/curl
+        - /usr/bin/python3*
+        - /usr/bin/pip*
+        - /usr/local/bin/curl
+        - /usr/local/bin/python3*
+        - /usr/local/bin/pip*
+        - /usr/local/bin/uv
+        - /sandbox/.venv/bin/python*
+        - /sandbox/.venv/bin/pip*
+        - /sandbox/.uv/python/**/python*
+        - /sandbox/.local/bin/pip*
+  Effective egress that would be opened:
+    policy 'huggingface':
+      - huggingface.co:443 (protocol: rest, enforcement: enforce)
+          allow: GET  /**
+      - cdn-lfs.huggingface.co:443 (protocol: rest, enforcement: enforce)
+          allow: GET  /**
+      - router.huggingface.co:443 (protocol: rest, enforcement: enforce)
+          allow: GET  /**
+          allow: POST  /**
+      binaries:
+        - /usr/local/bin/python3
+        - /usr/local/bin/node
+  Effective egress that would be opened:
+    policy 'brew-balanced':
+      - formulae.brew.sh:443 (access: full, tls: skip)
+      - github.com:443 (access: full)
+      - ghcr.io:443 (access: full, tls: skip)
+      - pkg-containers.githubusercontent.com:443 (access: full, tls: skip)
+      - objects.githubusercontent.com:443 (access: full, tls: skip)
+      - raw.githubusercontent.com:443 (protocol: rest, enforcement: enforce)
+          allow: GET  /**
+          allow: HEAD  /**
+      binaries:
+        - /usr/bin/curl
+        - /usr/local/bin/brew
+        - /home/linuxbrew/.linuxbrew/bin/brew
+        - /home/linuxbrew/.linuxbrew/bin/*
+        - /home/linuxbrew/.linuxbrew/Homebrew/bin/*
+  Effective egress that would be opened:
+    policy 'openclaw-pricing':
+      - raw.githubusercontent.com:443 (protocol: rest, enforcement: enforce)
+          allow: GET  /BerriAI/litellm/main/model_prices_and_context_window.json
+      - openrouter.ai:443 (protocol: rest, enforcement: enforce)
+          allow: GET  /api/v1/models
+      binaries:
+        - /usr/local/bin/node
+        - /usr/bin/node
+  Applied preset: npm
+  Applied preset: pypi
+  Applied preset: huggingface
+  Applied preset: brew-balanced
+  Applied preset: openclaw-pricing
+  Verifying native local inference through the sandbox runtime...
+  ✓ Native local inference responds inside the sandbox
+  ✓ Deployment verified — gateway, dashboard, and inference route are healthy.
+    OpenClaw version: 2026.10.5
+
+  ──────────────────────────────────────────────────
+  OpenClaw is ready
+
+  Sandbox:  bolt-claw
+  Model:    nemotron-3.5-bolt:e2b (Local Ollama)
+
+  Could not read gateway token from the sandbox (download failed).
+  Start chatting
+
+    Browser:
+      http://127.0.0.1:18789/
+
+    Terminal:
+      nemoclaw launch bolt-claw
+
+      Or open a sandbox shell first:
+        nemoclaw bolt-claw connect
+        then run the configured interactive agent command
+
+  Manage later
+
+    Status:      nemoclaw bolt-claw status
+    Logs:        nemoclaw bolt-claw logs --follow
+    Model:       nemoclaw inference set --model <model> --provider <provider> --sandbox bolt-claw
+    Policies:    nemoclaw bolt-claw policy add
+    Credentials: nemoclaw credentials reset <PROVIDER> && nemoclaw onboard
+  ──────────────────────────────────────────────────
+
+[INFO]  === Installation complete ===
+
+  NemoClaw  (469s)
+
+  Your OpenClaw Sandbox is live.
+  Use the Start chatting section above for browser and terminal options.
+
+  GitHub  https://github.com/nvidia/nemoclaw
+  Docs    https://docs.nvidia.com/nemoclaw/latest/
+
+exit=0
+2026-12-16T21:38:37Z

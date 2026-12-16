@@ -1,0 +1,61 @@
+## kernel
+Linux 44de0ed53c51 6.6.159+ #1 SMP Thu Oct 22 03:07:54 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+NAME="Ubuntu"
+VERSION_ID="24.04"
+## cpu/mem/disk
+2
+Mem:              12           1           9           0           2          11
+overlay         226G   86M  226G   1% /
+## gpu
+/content/probe_vm.sh: line 15: nvidia-smi: command not found
+## init
+docker-init
+offline
+## dmesg sandbox hint
+dmesg: read kernel buffer failed: Operation not permitted
+## capabilities
+CapPrm:	00000000a82c25fb
+CapEff:	00000000a82c25fb
+CapBnd:	00000000a82c25fb
+NoNewPrivs:	0
+Seccomp:	2
+Seccomp_filters:	1
+0x00000000a82c25fb=cap_chown,cap_dac_override,cap_fowner,cap_fsetid,cap_kill,cap_setgid,cap_setuid,cap_setpcap,cap_net_bind_service,cap_net_raw,cap_sys_chroot,cap_sys_ptrace,cap_sys_admin,cap_mknod,cap_audit_write,cap_setfcap
+## lsm
+cat: /sys/kernel/security/lsm: No such file or directory
+## cgroups
+cgroup2fs
+2
+## userns
+51741
+unshare: unshare failed: Operation not permitted
+## netns
+unshare: unshare failed: Operation not permitted
+## mountns
+unshare: unshare failed: Operation not permitted
+## devices
+ls: cannot access '/dev/kvm': No such file or directory
+ls: cannot access '/dev/net/tun': No such file or directory
+crw-rw-rw- 1 root root 10, 229 Dec 16 21:22 /dev/fuse
+## iptables
+/content/probe_vm.sh: line 25: iptables: command not found
+/content/probe_vm.sh: line 25: nft: command not found
+## overlay mount
+mount: /tmp/ov/m: wrong fs type, bad option, bad superblock on overlay, missing codepage or helper program, or other error.
+       dmesg(1) may have more information after failed mount system call.
+## docker present?
+## docker install
+get-docker rc=0
+Docker version 29.10.2, build 57d3ebd
+## dockerd start
+Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?
+time="2026-12-16T21:39:25.083473191Z" level=info msg="stopping containerd healthcheck following graceful shutdown" binary=/usr/bin/containerd module=supervisor pid=6232
+time="2026-12-16T21:39:25.083502941Z" level=info msg="stopping event stream following graceful shutdown" error="context canceled" module=libcontainerd namespace=plugins.moby
+time="2026-12-16T21:39:26.084847006Z" level=info msg="Daemon shutdown complete" error="failed to start daemon: Error initializing network controller: error obtaining controller instance: failed to register \"bridge\" driver: failed to create NAT chain DOCKER: iptables failed: iptables --wait -t nat -N DOCKER: iptables v1.8.10 (nf_tables): Could not fetch rule set generation id: Permission denied (you must be root)\n (exit status 4)"
+failed to start daemon: Error initializing network controller: error obtaining controller instance: failed to register "bridge" driver: failed to create NAT chain DOCKER: iptables failed: iptables --wait -t nat -N DOCKER: iptables v1.8.10 (nf_tables): Could not fetch rule set generation id: Permission denied (you must be root)
+ (exit status 4)
+## docker run
+Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?
+## docker run --privileged
+Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?

@@ -1,0 +1,64 @@
+2026-12-16T22:56:46Z pulling nemotron-3.5-bolt:e2b
+2026-12-16T22:56:48Z installer sha256 53e8da61f16c5cc971a266e5e7d40eebbab08c264f98c03e59a868533456ce42
+2026-12-16T22:56:48Z running the NemoClaw installer (about 8 minutes)
+2026-12-16T23:00:34Z installed: nemoclaw v0.0.148, openshell 0.0.116
+  Recorded gateway: nemoclaw
+
+  Sandbox-scoped status for 'bolt-claw':
+  Sandbox: bolt-claw
+    Model:    nemotron-3.5-bolt:e2b
+    Provider: ollama-local
+    Inference: healthy (http://host.openshell.internal:11435/v1/chat/completions)
+    Inference (ollama backend): healthy (http://127.0.0.1:11434/api/tags)
+    Inference (auth proxy): healthy (http://127.0.0.1:11435/api/tags)
+    Serving process (openclaw gateway): not checked
+    Host GPU: no
+    Sandbox GPU: disabled (auto)
+    OpenShell: 0.0.116 (docker)
+    Policies: brew-balanced, huggingface, npm, openclaw-pricing, pypi
+    Harness:  OpenClaw (gateway)
+    Active sessions: none
+
+Talk to the agent:   nemoclaw bolt-claw agent --agent main -m "your message"      (one turn, prints the reply)
+                     nemoclaw launch bolt-claw                                     (terminal chat)
+Check the policy:    nemoclaw/policy_probe.sh bolt-claw /tmp/policy_probe.md
+Shell in the box:    nemoclaw bolt-claw connect
+Before each command: export NEMOCLAW_DISABLE_TELEMETRY=1 XDG_RUNTIME_DIR=/run/user/0
+setup rc=0 secs=231
+
+== policy probe on the rebuilt sandbox
+**25 passed, 0 failed.**
+
+== nemoclaw-install.log (onboarding stages)
+  [1/8] Preflight checks
+  ✓ Docker daemon: server 29.9.3
+  ✓ Docker can start bridge containers
+  ✓ Docker container DNS resolution works
+  ✓ Container runtime: docker
+  ✓ Container runtime resources: 4 vCPU / 15.7 GiB
+  ✓ openshell CLI: openshell 0.0.116
+  ✓ Port 8080 available (OpenShell gateway)
+  ✓ Memory OK: 16087 MB RAM + 0 MB swap
+  [2/8] Starting OpenShell gateway
+  ✓ Docker-driver gateway is healthy
+  [3/8] Configuring inference provider
+  [3/8] Configuring inference provider
+  ✓ Using Ollama on localhost:11434 (proxy on :11435)
+  ✓ Using Ollama runtime context length: 65536 tokens
+  [4/8] Setting up inference provider
+  ✓ Inference route set: ollama-local / nemotron-3.5-bolt:e2b
+  [5/8] Messaging channels
+  [6/8] Creating sandbox
+✓ Updated provider nemoclaw-local-v1-c9fd0eb7f00701062a7669d1
+  ✓ Applied the managed startup profile
+  ✓ Committed managed startup shared state
+  ✓ Released the managed startup hold
+  ✓ Revalidated the managed startup sandbox identity
+  ✓ Sandbox 'bolt-claw' created
+  [7/8] Setting up OpenClaw inside sandbox
+  [8/8] Policy presets
+  ✓ Native local inference responds inside the sandbox
+  ✓ Deployment verified — gateway, dashboard, and inference route are healthy.
+  OpenClaw is ready
+[INFO]  === Installation complete ===
+  NemoClaw  (220s)

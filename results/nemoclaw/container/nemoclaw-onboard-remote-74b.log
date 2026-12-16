@@ -1,0 +1,206 @@
+(node:26015) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [non-interactive] Agent: OpenClaw
+
+  NemoClaw Onboarding
+  (non-interactive mode)
+  ===================
+
+  [1/8] Preflight checks
+  ──────────────────────────────────────────────────
+  ✓ Docker daemon: server 29.9.3
+  ✓ Docker can start bridge containers
+  ✓ Docker container DNS resolution works
+  ✓ Container runtime: docker
+  ✓ Container runtime resources: 4 vCPU / 15.7 GiB
+  ✓ openshell CLI: openshell 0.0.116
+  ✓ Port 8080 already owned by healthy NemoClaw runtime (OpenShell gateway)
+  ⓘ Local NIM unavailable — no GPU detected
+  ⓘ Sandbox GPU: disabled (no NVIDIA GPU detected)
+  ✓ Memory OK: 16087 MB RAM + 0 MB swap
+
+  [2/8] Starting OpenShell gateway
+  ──────────────────────────────────────────────────
+  [reuse] Skipping gateway (running)
+  Reusing healthy NemoClaw gateway.
+
+  [3/8] Configuring inference provider
+  ──────────────────────────────────────────────────
+
+  [3/8] Configuring inference provider
+  ──────────────────────────────────────────────────
+  [non-interactive] Provider: custom
+  Responses API with tool calling available — OpenClaw will use openai-responses.
+  ℹ Keeping configured context window: 65536 tokens
+  ℹ Using chat completions API (compatible endpoints may not support the Responses API developer role)
+  Using Other OpenAI-compatible endpoint with model: nemotron-3.5-bolt
+
+  ──────────────────────────────────────────────────
+  Review configuration
+  ──────────────────────────────────────────────────
+  Provider:      compatible-endpoint
+  Model:         nemotron-3.5-bolt
+  API key:       configured for OpenShell gateway registration
+  Web search:    disabled
+  Managed tools: none
+  Messaging:     none
+  Sandbox name:  bolt-74b
+  Note:          Sandbox build typically takes 5–15 minutes on this host.
+  ──────────────────────────────────────────────────
+  Web search and messaging channels will be prompted next.
+  [non-interactive] Policy tier: balanced
+
+  [4/8] Setting up inference provider
+  ──────────────────────────────────────────────────
+{
+  "scope": "global",
+  "settings": {
+    "agent_policy_proposals_enabled": "<unset>",
+    "ocsf_json_enabled": "<unset>",
+    "proposal_approval_mode": "<unset>",
+    "providers_v2_enabled": "true"
+  },
+  "settings_revision": 1
+}
+  Custom native inference will be verified from the sandbox using its selected API.
+  ✓ Inference route set: compatible-endpoint / nemotron-3.5-bolt
+
+  [5/8] Messaging channels
+  ──────────────────────────────────────────────────
+  [non-interactive] No complete messaging channel inputs configured. Skipping.
+
+  [6/8] Creating sandbox
+  ──────────────────────────────────────────────────
+  ! Port 18789 is taken. Using port 18790 instead.
+  Creating sandbox 'bolt-74b' (this takes a few minutes on first run)...
+✓ Updated provider nemoclaw-custom-b0c2c2e76253bf24c8640a2aae445e87-v1
+  Building sandbox image...
+  Applying managed startup profile to the verified sandbox...
+  ✓ Applied the managed startup profile
+  Committing managed startup shared state...
+  ✓ Committed managed startup shared state
+  ✓ Released the managed startup hold
+  ✓ Revalidated the managed startup sandbox identity
+  Waiting for sandbox to become ready...
+(node:26015) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+  Activating corporate CA trust in the OpenShell supervisor...
+  ✓ Sandbox 'bolt-74b' created
+  Obsolete sandbox image retirement skipped: no-owned-image
+
+  [7/8] Setting up OpenClaw inside sandbox
+  ──────────────────────────────────────────────────
+  Verifying compatible endpoint through the sandbox runtime...
+  ✓ Compatible endpoint responds through its attached native provider inside the sandbox
+
+  [8/8] Policy presets
+  ──────────────────────────────────────────────────
+  [non-interactive] Applying policy presets: npm, pypi, huggingface, brew-balanced, openclaw-pricing
+  Effective egress that would be opened:
+    policy 'npm_yarn':
+      - registry.npmjs.org:443 (access: full, tls: skip)
+      - registry.yarnpkg.com:443 (access: full, tls: skip)
+      binaries:
+        - /usr/local/bin/npm*
+        - /usr/local/bin/npx*
+        - /usr/local/bin/node*
+        - /usr/local/bin/yarn*
+        - /usr/bin/npm*
+        - /usr/bin/node*
+  OpenClaw npm compatibility scope while this preset is active:
+    registry.npmjs.org:443 for /usr/local/bin/openclaw changes from inspected GET-only REST to full L4 pass-through (HTTP methods and paths are not inspected).
+    Removing the npm preset restores the exact reviewed GET-only baseline route.
+  Effective egress that would be opened:
+    policy 'pypi':
+      - pypi.org:443 (protocol: rest, enforcement: enforce)
+          allow: GET  /**
+          allow: HEAD  /**
+      - files.pythonhosted.org:443 (protocol: rest, enforcement: enforce)
+          allow: GET  /**
+          allow: HEAD  /**
+      binaries:
+        - /usr/bin/curl
+        - /usr/bin/python3*
+        - /usr/bin/pip*
+        - /usr/local/bin/curl
+        - /usr/local/bin/python3*
+        - /usr/local/bin/pip*
+        - /usr/local/bin/uv
+        - /sandbox/.venv/bin/python*
+        - /sandbox/.venv/bin/pip*
+        - /sandbox/.uv/python/**/python*
+        - /sandbox/.local/bin/pip*
+  Effective egress that would be opened:
+    policy 'huggingface':
+      - huggingface.co:443 (protocol: rest, enforcement: enforce)
+          allow: GET  /**
+      - cdn-lfs.huggingface.co:443 (protocol: rest, enforcement: enforce)
+          allow: GET  /**
+      - router.huggingface.co:443 (protocol: rest, enforcement: enforce)
+          allow: GET  /**
+          allow: POST  /**
+      binaries:
+        - /usr/local/bin/python3
+        - /usr/local/bin/node
+  Effective egress that would be opened:
+    policy 'brew-balanced':
+      - formulae.brew.sh:443 (access: full, tls: skip)
+      - github.com:443 (access: full)
+      - ghcr.io:443 (access: full, tls: skip)
+      - pkg-containers.githubusercontent.com:443 (access: full, tls: skip)
+      - objects.githubusercontent.com:443 (access: full, tls: skip)
+      - raw.githubusercontent.com:443 (protocol: rest, enforcement: enforce)
+          allow: GET  /**
+          allow: HEAD  /**
+      binaries:
+        - /usr/bin/curl
+        - /usr/local/bin/brew
+        - /home/linuxbrew/.linuxbrew/bin/brew
+        - /home/linuxbrew/.linuxbrew/bin/*
+        - /home/linuxbrew/.linuxbrew/Homebrew/bin/*
+  Effective egress that would be opened:
+    policy 'openclaw-pricing':
+      - raw.githubusercontent.com:443 (protocol: rest, enforcement: enforce)
+          allow: GET  /BerriAI/litellm/main/model_prices_and_context_window.json
+      - openrouter.ai:443 (protocol: rest, enforcement: enforce)
+          allow: GET  /api/v1/models
+      binaries:
+        - /usr/local/bin/node
+        - /usr/bin/node
+  Applied preset: npm
+  Applied preset: pypi
+  Applied preset: huggingface
+  Applied preset: brew-balanced
+  Applied preset: openclaw-pricing
+  ✓ Deployment verified — gateway, dashboard, and inference route are healthy.
+    OpenClaw version: 2026.10.5
+
+  ──────────────────────────────────────────────────
+  OpenClaw is ready
+
+  Sandbox:  bolt-74b
+  Model:    nemotron-3.5-bolt (Other OpenAI-compatible endpoint)
+
+  Start chatting
+
+    Browser:
+      http://127.0.0.1:18790/
+
+    Terminal:
+      nemoclaw launch bolt-74b
+
+      Or open a sandbox shell first:
+        nemoclaw bolt-74b connect
+        then run the configured interactive agent command
+
+  Authenticated dashboard URL, if needed:
+    nemoclaw bolt-74b dashboard-url --quiet
+
+  Manage later
+
+    Status:      nemoclaw bolt-74b status
+    Logs:        nemoclaw bolt-74b logs --follow
+    Model:       nemoclaw inference set --model <model> --provider <provider> --sandbox bolt-74b
+    Policies:    nemoclaw bolt-74b policy add
+    Credentials: nemoclaw credentials reset <PROVIDER> && nemoclaw onboard
+  ──────────────────────────────────────────────────
+

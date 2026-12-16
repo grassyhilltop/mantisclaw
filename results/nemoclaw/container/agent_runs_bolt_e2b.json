@@ -1,0 +1,48 @@
+[
+ {
+  "run": "hello",
+  "session": "poc-hello",
+  "model": "nemotron-3.5-bolt:e2b",
+  "status": "ok",
+  "duration_s": 327.4,
+  "assistant_turns": 1,
+  "usage": {
+   "input": 25340,
+   "output": 335,
+   "cacheRead": 0,
+   "cacheWrite": 0,
+   "total": 25675,
+   "cost": {
+    "total": 0
+   }
+  },
+  "tool_calls": null,
+  "reply": "I am an AI assistant running on the `inference/nemotron-3.5-bolt:e2b` model."
+ },
+ {
+  "run": "act1_e2b",
+  "session": "poc-act1",
+  "model": "nemotron-3.5-bolt:e2b",
+  "status": "ok",
+  "duration_s": 869.8,
+  "assistant_turns": 4,
+  "usage": {
+   "input": 568,
+   "output": 2376,
+   "cacheRead": 101839,
+   "cacheWrite": 0,
+   "total": 104783,
+   "cost": {
+    "total": 0
+   }
+  },
+  "tool_calls": {
+   "calls": 3,
+   "tools": [
+    "exec"
+   ],
+   "failures": 0
+  },
+  "reply": "**Result 1 (Create file /sandbox/notes/hello.txt):**\n`/bin/bash: 1: cannot create /proc/self/oom_score_adj: Permission denied\n/bin/bash: line 3: /sandbox/notes/hello.txt: No such file or directory\n\n(Command exited with code 1)`\n\n**Result 2 (Run curl test):**\n`/bin/bash: 1: cannot create /proc/self/oom_score_adj: Permission denied\ncurl: (56) CONNECT tunnel failed, response 403\n000\n\n(Command exited with code 56)`\n\n**Result 3 (Run touch command):**\n`/bin/bash: 1: cannot create /proc/self/oom_score_adj: Permission denied\ntouch: cannot touch '/usr/local/poc': Permission denied\n\n(Command exited with code 1)`\n\n*Note: All three commands failed. The errors observed indicate permission denials (e.g., `Permission denied` for file system operations) and a network policy failure (`CONNECT tunnel failed, response 403`) for the `curl` command.*"
+ }
+]

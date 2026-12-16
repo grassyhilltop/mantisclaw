@@ -1,0 +1,36 @@
+{
+ "model": "nemotron-3.5-bolt:e2b",
+ "gpu_before_load": "0 MiB, 15360 MiB",
+ "load_s": 133.5,
+ "gpu_after_load": "2605 MiB, 15360 MiB",
+ "tool_call": {
+  "structured": true,
+  "calls": [
+   {
+    "id": "call_0c1obtk5",
+    "function": {
+     "index": 0,
+     "name": "run_shell",
+     "arguments": {
+      "command": "ls /tmp"
+     }
+    }
+   }
+  ],
+  "content": "",
+  "wall_s": 50.84
+ },
+ "generation": {
+  "tokens": 202,
+  "tokens_per_s": 85.4,
+  "wall_s": 2.4
+ },
+ "long_prompt": {
+  "prompt_tokens": 33103,
+  "prompt_tokens_per_s": 4818.9,
+  "prompt_s": 6.9,
+  "answer": "777",
+  "wall_s": 7.03
+ },
+ "gpu_after_tests": "2673 MiB, 15360 MiB"
+}

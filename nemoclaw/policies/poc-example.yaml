@@ -1,0 +1,19 @@
+# Custom NemoClaw policy preset for the proof of concept: lets curl inside the sandbox read example.com, and nothing else.
+# Apply:  nemoclaw <sandbox> policy add --from-file nemoclaw/policies/poc-example.yaml --yes
+# Remove: nemoclaw <sandbox> policy remove poc-example --yes
+preset:
+  name: poc-example
+  description: "Read-only access to example.com for curl (tiny-cua proof of concept)"
+
+network_policies:
+  poc_example:
+    name: poc_example
+    endpoints:
+      - host: example.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: { method: GET, path: "/**" }
+    binaries:
+      - { path: /usr/bin/curl }
