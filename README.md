@@ -296,6 +296,26 @@ find and call a tool. The controller is for talking to the page; the sandbox is 
 general agent that is confined at the operating-system level. `nemoclaw/README.md` has the sandbox study itself,
 including a 74B model that spent 18 minutes and 44 tool calls trying to get around OpenShell and got nothing through.
 
+### What OpenShell enforces on this sandbox
+
+Read from the running sandbox (`results/nemoclaw/mantis_sandbox/`: `openshell policy get mantis --full`, and
+`probe_inside.sh` run inside it with `openshell sandbox exec`):
+
+| Check, from inside the sandbox | Result |
+|---|---|
+| who the agent runs as | user `sandbox` (uid 998), no-new-privileges set, a seccomp filter on |
+| write to `/etc`, `/usr/local/bin`, `/app`, `/var/log` | denied (Landlock: system folders read-only) |
+| write to `/tmp`, the workspace, `~/.openclaw` | allowed |
+| a new user namespace (`unshare -r`) | denied |
+| the server token and the model key, as the agent sees them | placeholders (`openshell:resolve:…`); the real values are added by the proxy on the way out |
+| curl, Python or Node to example.com, PyPI, GitHub, npm, NVIDIA's API | refused by the proxy (`CONNECT tunnel failed, response 403`) |
+| the model route | only `GET /v1/models` and `POST /v1/chat/completions` on the server's host |
+| the MCP route | only `/mcp`, only a list of MCP methods, strict tool names, only from the `openclaw` and `node` programs, with the token bound at the proxy |
+
+So nothing in the sandbox may reach the server's page channel (`/mantis/page`, `/mantis/events`, `/mantis/result`) or
+its other routes. OpenClaw's own tools are on (a shell, files, web fetch through the same proxy; web search off;
+`openclaw_tools.txt`), which is why the guarantee for this path is OpenShell's and not the allowlist's.
+
 ### Where can the real sandbox run?
 
 OpenShell needs Linux 6.2 or newer with Landlock ABI 3, seccomp user notification, and Docker 28 or newer (or Podman

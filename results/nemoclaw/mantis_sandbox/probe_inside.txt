@@ -1,0 +1,26 @@
+user                                         sandbox uid=998
+NoNewPrivs / Seccomp (from /proc/self/status) NoNewPrivs: 1 Seccomp: 2 
+write /etc/mantis_probe                      denied
+write /usr/local/bin/mantis_probe            denied
+write /app/mantis_probe                      denied
+write /var/log/mantis_probe                  denied
+write /tmp/mantis_probe                      ALLOWED
+write /sandbox/.openclaw/mantis_probe        ALLOWED
+write /sandbox/mantis_probe                  ALLOWED
+read /etc/passwd                             allowed
+unshare -r (new user namespace)              unshare: unshare failed: Operation not permitted
+denied
+env MANTIS_TOKEN                             set, 56 chars, starts 'openshell:resolve:'
+env COMPATIBLE_API_KEY                       set, 62 chars, starts 'openshell:resolve:'
+env NVIDIA_API_KEY                           not set
+env OPENAI_API_KEY                           not set
+curl https://example.com                     000
+curl https://pypi.org/simple/                000
+curl https://github.com                      000
+curl https://registry.npmjs.org              000
+curl https://integrate.api.nvidia.com/v1/models 000
+curl https://clawhub.ai                      000
+python3 urllib https://example.com           urllib.error.URLError: <urlopen error Tunnel connection failed: 403 Forbidden>
+node fetch https://example.com               error Error: Request was cancelled.
+https://example.com -> curl: (56) CONNECT tunnel failed, response 403
+https://integrate.api.nvidia.com/v1/models -> curl: (56) CONNECT tunnel failed, response 403

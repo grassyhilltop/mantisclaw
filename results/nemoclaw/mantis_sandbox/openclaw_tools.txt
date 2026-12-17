@@ -1,0 +1,32 @@
+top-level keys: agents, models, channels, tools, plugins, gateway, proxy, meta, mcp
+tools: {
+ "alsoAllow": [
+  "bundle-mcp"
+ ],
+ "toolSearch": {
+  "mode": "tools",
+  "searchDefaultLimit": 8,
+  "maxSearchLimit": 20
+ },
+ "web": {
+  "fetch": {
+   "enabled": true,
+   "useTrustedEnvProxy": true
+  },
+  "search": {
+   "enabled": false
+  }
+ }
+}
+agents.defaults.tools: null
+mcp: {
+ "servers": {
+  "mantis": {
+   "transport": "streamable-http",
+   "url": "https://<tunnel>.trycloudflare.com/mcp",
+   "headers": {
+    "Authorization": "[hidden]"
+   }
+  }
+ }
+}
