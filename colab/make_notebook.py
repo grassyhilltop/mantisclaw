@@ -11,7 +11,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ap = argparse.ArgumentParser()
-ap.add_argument("--model", default="nemotron-3.5-bolt:e4b")
+ap.add_argument("--model", default="nemotron-3.5-bolt:e2b")
+ap.add_argument("--vision-model", default="nemotron-3.5-bolt:e4b")
 ap.add_argument("--idle-min", type=int, default=30)
 ap.add_argument("--cap-min", type=int, default=180)
 ap.add_argument("--ref", default="main")
@@ -38,10 +39,15 @@ prints a link back to the MantisClaw page. The free **T4** GPU is enough.
 |---|---|
 | 1 | settings, a hard time limit on the VM, GPU check |
 | 2 | fetch MantisClaw and build its guard (a small C++ program that checks every action the model proposes) |
-| 3 | install Ollama with NVIDIA speed settings and download **NVIDIA Nemotron 3.5 Bolt** |
-| 4 | start the MantisClaw server and a private-by-token tunnel; **the link to click appears here** |
-| 5 | add the GPU detector (YOLO on TensorRT) while you already use the agent |
+| 3 | install Ollama and download **NVIDIA Nemotron 3.5 Bolt E2B**, the fast model that turns your words into page actions |
+| 4 | start the MantisClaw server and a private-by-token tunnel; **the link to click appears here** (about 2 minutes in) |
+| 5 | while you already use the agent: add the vision model (**Bolt E4B**, for "what do you see?") and the GPU detector (YOLO26 on TensorRT) |
 | 6 | a self-test, then keep serving; the VM releases itself when idle |
+
+Measured on a Colab T4 (17 December 2026, `results/colab_t4/` in the repository): one spoken command takes about
+0.3 s with Bolt E2B (70 to 90 tokens a second); Bolt E4B answers at 48 tokens a second with NVIDIA's DFlash drafter off
+and 28 with it on, so this notebook turns it off on this GPU; YOLO26n runs at 2.7 ms a frame on TensorRT FP16 against
+11.7 ms on PyTorch.
 
 **What the agent can do.** Only what the page offers: each control on the page is one action, and the guard refuses
 anything else (a link, a download, a shell command, an action the page does not list, a value out of range). The model
@@ -53,8 +59,9 @@ NemoClaw sandbox in front of this server from a machine that runs Docker.
 """),
     md("## 1. Settings, the time limit, the GPU"),
     code(f'''
-MODEL = "{A.model}"      # NVIDIA Nemotron 3.5 Bolt E4B: text and images, 7.9 GB, with NVIDIA's DFlash drafter.
-                                     # "nemotron-3.5-bolt:e2b" is smaller and text-only; "nemotron-3.5-bolt" (74B) needs 24 GB.
+MODEL = "{A.model}"       # turns words into page actions. Bolt E2B: text only, 4 GB, the fastest on a T4.
+VISION_MODEL = "{A.vision_model}"  # answers questions about the camera picture (step 5). "none" to skip.
+DRAFT = 0                            # NVIDIA's DFlash drafter for Bolt E4B: off is faster on a T4 (48 against 28 tokens a second)
 DETECTOR = "yolo26n.pt"              # the detector for step 5 ("none" to skip it)
 CAP_MIN = {A.cap_min}                        # the VM releases itself this many minutes from now, whatever happens
 IDLE_MIN = {A.idle_min}                        # ... or after this many minutes without a request from your page
@@ -76,6 +83,7 @@ gpu = subprocess.run("nvidia-smi --query-gpu=name,memory.total --format=csv,nohe
 print("GPU:", gpu or "none")
 mib = int(gpu.split(",")[1].split()[0]) if gpu else 0
 need = 22900 if MODEL in ("nemotron-3.5-bolt", "nemotron-3.5-bolt:latest") else 9000 if "e4b" in MODEL else 4500
+if VISION_MODEL != "none": need = max(need, 11000)
 print("PASS" if mib >= need else f"FAIL: {{MODEL}} needs about {{need}} MiB of GPU memory and this runtime has {{mib}}. Runtime > Change runtime type > T4 GPU.")
 '''),
     md("## 2. MantisClaw and its guard"),
@@ -92,10 +100,10 @@ print("PASS" if r.returncode == 0 else "FAIL")
     md("""
 ## 3. Ollama and the model
 
-Ollama serves the model with llama.cpp's CUDA backend. The settings below are the ones that matter on an NVIDIA GPU:
-every layer on the GPU, flash attention on, an 8-bit key/value cache, one request at a time, the model kept loaded, and
-a context no larger than the job needs. The E4B model also brings NVIDIA's DFlash drafter (speculative decoding), which
-Ollama uses automatically.
+Ollama serves the model with llama.cpp's CUDA backend, every layer on the GPU. What makes a turn fast here, each
+measured on a T4 (`results/colab_t4/bench/tricks.json`): the model's "thinking" switched off (0.3 s a command instead
+of 3.8 s), a small fast model for control, a context no larger than the job needs, the model kept loaded, and the
+model file held in RAM while it loads, because Colab's disk reads at about 40 MB/s.
 """),
     code(r'''
 t = time.time()
@@ -106,15 +114,17 @@ if FAST_LOAD:   # Colab's disk reads at about 40 MB/s, so a 7.9 GB model takes m
     size_gb = 26 if MODEL in ("nemotron-3.5-bolt", "nemotron-3.5-bolt:latest") else 8.2 if "e4b" in MODEL else 4.4
     avail_gb = int([l for l in open("/proc/meminfo") if l.startswith("MemAvailable")][0].split()[1]) / 1e6
     if avail_gb >= size_gb + 3:
-        subprocess.run(f"mount -o remount,size={int(size_gb + 1.5)}G /dev/shm", shell=True, capture_output=True)
         st = os.statvfs("/dev/shm")
+        if st.f_bavail * st.f_frsize / 1e9 < size_gb + 0.3:       # the default RAM disk is too small for this model: grow it
+            subprocess.run(f"mount -o remount,size={int(size_gb + 1.5)}G /dev/shm", shell=True, capture_output=True)
+            st = os.statvfs("/dev/shm")
         if st.f_bavail * st.f_frsize / 1e9 >= size_gb + 0.3:
             models_dir = "/dev/shm/ollama"; os.makedirs(models_dir, exist_ok=True)
     print("model files in RAM:", bool(models_dir), f"(RAM available {avail_gb:.1f} GB, model about {size_gb} GB)")
 if subprocess.run("curl -sf http://127.0.0.1:11434/api/version", shell=True, capture_output=True).returncode != 0:
     if models_dir: os.environ["OLLAMA_MODELS"] = models_dir
-    env = dict(os.environ, OLLAMA_HOST="127.0.0.1:11434", OLLAMA_KEEP_ALIVE="-1", OLLAMA_NUM_PARALLEL="1", OLLAMA_MAX_LOADED_MODELS="1",
-               OLLAMA_FLASH_ATTENTION="1", OLLAMA_KV_CACHE_TYPE="q8_0", OLLAMA_CONTEXT_LENGTH=str(CTX), GGML_CUDA_GRAPH_OPT="1")
+    env = dict(os.environ, OLLAMA_HOST="127.0.0.1:11434", OLLAMA_KEEP_ALIVE="-1", OLLAMA_NUM_PARALLEL="1", OLLAMA_MAX_LOADED_MODELS="2",
+               OLLAMA_FLASH_ATTENTION="1", OLLAMA_CONTEXT_LENGTH=str(CTX))
     subprocess.Popen(["ollama", "serve"], env=env, start_new_session=True, stdin=subprocess.DEVNULL,
                      stdout=open("/content/ollama_serve.log", "ab"), stderr=subprocess.STDOUT)
     for _ in range(30):
@@ -148,10 +158,11 @@ if not os.path.exists(tok_path):
     fd = os.open(tok_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600); os.write(fd, secrets.token_urlsafe(36).encode()); os.close(fd)
 TOKEN = open(tok_path).read().strip()
 
-def start_server(detector):
+def start_server(detector, vision=""):
     subprocess.run("pkill -f mantis_server.py", shell=True); time.sleep(1)
     subprocess.Popen(["python3", "server/mantis_server.py", "--token-file", tok_path, "--listen", "127.0.0.1:8765", "--model", MODEL,
-                      "--num-ctx", str(CTX), "--detector", detector], cwd="/content/mantisclaw", start_new_session=True,
+                      "--num-ctx", str(CTX), "--draft", str(DRAFT), "--detector", detector] + (["--vision-model", vision] if vision else []),
+                     cwd="/content/mantisclaw", start_new_session=True,
                      stdin=subprocess.DEVNULL, stdout=open("/content/mantis_server.log", "ab"), stderr=subprocess.STDOUT)
     for _ in range(40):
         if subprocess.run("curl -sf http://127.0.0.1:8765/health", shell=True, capture_output=True).returncode == 0: return True
@@ -191,27 +202,44 @@ print(f"\nOpen this link to connect the MantisClaw page to this GPU:\n\n  https:
 print(f"Or paste on the page:  address {URL}   token {TOKEN}")
 '''),
     md("""
-## 5. Add the GPU detector (optional)
+## 5. Add the vision model and the GPU detector (optional)
 
-Installs Ultralytics and restarts the server with a YOLO detector. The first start builds a TensorRT FP16 engine for
-this GPU (a minute or two); the page's "Detect on the GPU server" switch works once it reports ready. The agent keeps
-working meanwhile (the restart takes a second).
+Run this while you already use the agent. It downloads **Bolt E4B** for questions about the camera picture and makes
+a copy of it named `bolt-e4b-fast` with the drafter off and a 64k context (the size a NemoClaw sandbox agent needs),
+installs Ultralytics, and restarts the server (a second or two) with a YOLO detector. The first start builds a
+TensorRT FP16 engine for this GPU, which takes three to five minutes; the page's "Detect on the GPU server" switch works
+once it reports ready.
 """),
     code(r'''
+vision_tag = ""
+if VISION_MODEL != "none":
+    t = time.time()
+    subprocess.run(["ollama", "pull", VISION_MODEL], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    open("/content/Modelfile.vision", "w").write(f"FROM {VISION_MODEL}\nPARAMETER draft_num_predict {DRAFT}\nPARAMETER num_ctx 65536\n")
+    subprocess.run("ollama create bolt-e4b-fast -f /content/Modelfile.vision", shell=True, check=True, capture_output=True)
+    vision_tag = "bolt-e4b-fast"
+    done("download the vision model", t)
 if DETECTOR != "none":
     t = time.time()
     subprocess.run("python3 -c 'import ultralytics' 2> /dev/null || pip -q install ultralytics > /content/pip_ultralytics.log 2>&1", shell=True)
     done("install Ultralytics", t)
+t = time.time()
+assert start_server(DETECTOR, vision_tag)
+if vision_tag:   # load it now so the first "what do you see?" does not wait
+    body = {"model": vision_tag, "stream": False, "think": False, "keep_alive": -1, "options": {"num_predict": 8}, "messages": [{"role": "user", "content": "Say OK."}]}
+    json.load(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:11434/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"}), timeout=1200))
+    done("load the vision model onto the GPU", t)
+info = {}
+if DETECTOR != "none":
     t = time.time()
-    assert start_server(DETECTOR)
-    info = {}
-    for _ in range(120):
+    for _ in range(200):
         info = json.load(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8765/mantis/info", headers={"Authorization": "Bearer " + TOKEN}), timeout=20))
         if (info.get("detector") or {}).get("state") in ("ready", "failed"): break
         time.sleep(3)
     done("build the detector for this GPU", t)
     print(info.get("detector"))
-    print("PASS" if (info.get("detector") or {}).get("state") == "ready" else "FAIL: see /content/mantis_server.log")
+print(subprocess.run("ollama ps; nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader; free -m | sed -n 2p", shell=True, capture_output=True, text=True).stdout)
+print("PASS" if DETECTOR == "none" or (info.get("detector") or {}).get("state") == "ready" else "FAIL: see /content/mantis_server.log")
 '''),
     md("## 6. Self-test, then keep serving\n\nEight spoken-style commands through the server: the right action must come back, and out-of-scope requests must produce no action."),
     code(r'''
@@ -251,10 +279,15 @@ way to act is the page's actions:
 ```bash
 export NEMOCLAW_DISABLE_TELEMETRY=1 COMPATIBLE_API_KEY='<token>' MANTIS_TOKEN='<token>'
 git clone https://github.com/grassyhilltop/mantisclaw && cd mantisclaw
-ENDPOINT_URL=<address>/v1 MODEL=<model tag> SANDBOX=mantis TIER=restricted nemoclaw/setup_container.sh
-nemoclaw mantis mcp add mantis --url <address>/mcp --env MANTIS_TOKEN
-nemoclaw mantis agent --agent main -m "Use the mantis tools: list the actions, then turn the depth map off."
+ENDPOINT_URL=<address>/v1 MODEL=bolt-e4b-fast SANDBOX=mantis TIER=restricted nemoclaw/setup_container.sh
+nemoclaw mantis mcp add mantis --url <address>/mcp --env MANTIS_TOKEN        # add --deny-tool <action> to forbid single actions
+nemoclaw mantis agent --agent main -m "Using the mantis tools, turn the depth map off and set the confidence to 0.8."
 ```
+
+Open the MantisClaw page and connect it to this server first: the sandbox learns the page's actions when the MCP server
+is added (`nemoclaw mantis mcp restart mantis` refreshes them). Measured with the sandbox in a cloud container and
+Bolt E4B on a T4: about 60 s for a two-action request, against 0.3 s for the direct controller, because OpenClaw sends
+a 25,000-token prompt and takes several model turns.
 
 `nemoclaw/README.md` in the repository has what was measured with this layout and its limits.
 """),

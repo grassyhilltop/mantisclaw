@@ -385,9 +385,13 @@ def look(req):
     if "vision" not in model_caps(tag):
         return 501, {"error": f"{tag} does not accept images; start the server with a vision model"}
     q = str(req.get("question") or "Describe what the camera sees in one sentence.")[:500]
+    # No num_ctx here: the vision model keeps the context it was created or started with (asking for another size
+    # would make Ollama reload it, and a sandboxed agent may be using the same model at 64k).
+    opts = {"temperature": 0.2, "num_predict": 120}
+    if tag == A.model:
+        opts = options(120)
     d = ollama("/api/chat", {"model": tag, "stream": False, "think": False, "keep_alive": -1,
-                             "messages": [{"role": "user", "content": q, "images": [req.get("image_b64", "")]}],
-                             "options": options(120)})
+                             "messages": [{"role": "user", "content": q, "images": [req.get("image_b64", "")]}], "options": opts})
     return 200, {"answer": (d.get("message", {}).get("content") or "").strip(), "model": tag,
                  "ms": round(d.get("total_duration", 0) / 1e6),
                  "tokens_per_s": round(d.get("eval_count", 0) / max(d.get("eval_duration", 1), 1) * 1e9, 1)}
