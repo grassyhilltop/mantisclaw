@@ -107,6 +107,7 @@ def prebuilt():    # in the background: the ready-made kernel cache and detector
     try:
         man = json.load(urllib.request.urlopen(ART + "/manifest.json", timeout=30))
         name, _, drv = [x.strip() for x in gpu.split(",")]
+        BG["man"] = man if (man["gpu"], man["driver"]) == (name, drv) else None
         if man["gpu"] != name or man["driver"] != drv:
             BG["art_note"] = f"made for {{man['gpu']}} with driver {{man['driver']}}; this VM differs, so it will build its own"; return
         os.makedirs("/content/art", exist_ok=True)
@@ -148,10 +149,13 @@ the CUDA kernels already compiled (a first load of a few seconds instead of abou
 """),
     code(r'''
 t = time.time()
-OLLAMA_VERSION = "0.40.22"     # the version the prebuilt kernel cache was made with
+for _ in range(40):            # the prebuilt files say which Ollama version they were made with; wait a moment for that
+    if "man" in BG or "art_note" in BG or len(threads) < 2: break
+    time.sleep(0.25)
+OLLAMA_VERSION = (BG.get("man") or {}).get("ollama", "")      # empty: the current release
 sh("command -v zstd > /dev/null || { apt-get update -qq > /dev/null 2>&1; apt-get install -y -qq zstd > /dev/null 2>&1; }")
 if sh("command -v ollama").returncode != 0:
-    subprocess.run(f"curl -fsSL https://ollama.com/install.sh | OLLAMA_VERSION={OLLAMA_VERSION} sh > /content/ollama_install.log 2>&1", shell=True, check=True)
+    subprocess.run("curl -fsSL https://ollama.com/install.sh | " + (f"OLLAMA_VERSION={OLLAMA_VERSION} " if OLLAMA_VERSION else "") + "sh > /content/ollama_install.log 2>&1", shell=True, check=True)
 if sh("curl -sf http://127.0.0.1:11434/api/version").returncode != 0:
     env = dict(os.environ, OLLAMA_HOST="127.0.0.1:11434", OLLAMA_KEEP_ALIVE="-1", OLLAMA_NUM_PARALLEL="1", OLLAMA_MAX_LOADED_MODELS="2",
                OLLAMA_FLASH_ATTENTION="1", OLLAMA_CONTEXT_LENGTH=str(CTX))
