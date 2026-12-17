@@ -24,7 +24,8 @@ export PATH=$HOME/.local/bin:$PATH NEMOCLAW_DISABLE_TELEMETRY=1 NEMOCLAW_NO_POLI
 . nemoclaw/no_systemd.sh
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 say() { echo "== $*" | tee -a "$OUT/summary.txt"; }
-command -v python3 > /dev/null || { echo "installing python3"; sudo apt-get update -qq && sudo apt-get install -y -qq python3 > /dev/null; }
+# the stand-in page needs python3 with its standard library (some images have only python3-minimal, without json)
+python3 -c "import json, urllib.request" > /dev/null 2>&1 || { echo "installing python3"; sudo apt-get update -qq && sudo apt-get install -y -qq python3 > /dev/null; }
 scrub() { if [ -n "${MANTIS_TOKEN:-}" ]; then grep -v -F "$MANTIS_TOKEN"; else cat; fi; }
 
 push() {   # commit $OUT on its own branch, leaving the working tree and the current branch as they are
@@ -59,8 +60,14 @@ else
 fi
 
 # ---- part 1b: install, then the 25-check policy probe ------------------------------------------------------------
-if nemoclaw list < /dev/null 2> /dev/null | grep -q "^ *bolt-claw\b"; then
+if nemoclaw list < /dev/null 2> /dev/null | grep -q "^ *bolt-claw\b" &&
+   timeout 60 openshell sandbox list < /dev/null 2> /dev/null | grep -q "^ *bolt-claw .*Ready"; then
   say "NemoClaw and the bolt-claw sandbox are already here"
+elif nemoclaw list < /dev/null 2> /dev/null | grep -q "^ *bolt-claw\b"; then
+  # a Codespace that was stopped keeps NemoClaw but not its gateway process (no systemd): onboarding starts it again
+  say "NemoClaw is here but its gateway or sandbox is not running (a stop ends them): onboarding again to start them"
+  NEMOCLAW_RECREATE_SANDBOX=1 NEMOCLAW_RECREATE_WITHOUT_BACKUP=1 MODEL=nemotron-3.5-bolt:e2b SANDBOX=bolt-claw TIER=balanced \
+    bash nemoclaw/setup_container.sh "$OUT/nc-logs" 2>&1 | tail -5
 else
   say "installing NemoClaw, OpenShell and Nemotron 3.5 Bolt E2B on the CPU (unattended, about 5 to 8 minutes)"
   t0=$(date +%s)
