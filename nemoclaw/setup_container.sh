@@ -54,17 +54,26 @@ fi
 # 3. NemoClaw: the hosted installer installs the CLI and OpenShell, then onboards without prompts. When NemoClaw is
 #    already here, `nemoclaw onboard` adds the sandbox instead (the installer would only upgrade the existing ones).
 #    NEMOCLAW_ACCEPT_THIRD_PARTY_SOFTWARE=1 accepts NVIDIA's third-party software notice (read it in the log).
+# An OpenShell gateway left by an earlier, unfinished run can refuse native local inference until its providers_v2
+# setting is on; NemoClaw then stops and names the command (seen in a Codespace on 17 Dec 2026, after a first failed
+# run). Turn it on, as NemoClaw asks, and onboard once more.
+retry_v2() {
+  grep -q providers_v2_enabled "$LOGS/nemoclaw-install.log" 2> /dev/null || return 1
+  say "the OpenShell gateway left by an earlier run needs providers_v2_enabled: turning it on and onboarding again"
+  openshell settings set -g nemoclaw --global --key providers_v2_enabled --value true --yes < /dev/null >> "$LOGS/nemoclaw-install.log" 2>&1 &&
+    nemoclaw onboard --non-interactive --yes-i-accept-third-party-software < /dev/null >> "$LOGS/nemoclaw-install.log" 2>&1
+}
 export NEMOCLAW_DISABLE_TELEMETRY=1 NEMOCLAW_NON_INTERACTIVE=1 NEMOCLAW_ACCEPT_THIRD_PARTY_SOFTWARE=1 NEMOCLAW_YES=1 \
   NEMOCLAW_AGENT=openclaw NEMOCLAW_MODEL="$MODEL" NEMOCLAW_SANDBOX_NAME="$SANDBOX" NEMOCLAW_POLICY_TIER="$TIER"
 if command -v nemoclaw > /dev/null; then
   say "NemoClaw is installed: onboarding sandbox $SANDBOX"
   nemoclaw onboard --non-interactive --yes-i-accept-third-party-software < /dev/null > "$LOGS/nemoclaw-install.log" 2>&1 \
-    || { say "onboarding failed: see $LOGS/nemoclaw-install.log"; exit 1; }
+    || retry_v2 || { say "onboarding failed: see $LOGS/nemoclaw-install.log"; exit 1; }
 else
   D=$(mktemp -d); curl -fsSL https://www.nvidia.com/nemoclaw.sh -o "$D/nemoclaw.sh"
   say "installer sha256 $(sha256sum "$D/nemoclaw.sh" | cut -d' ' -f1)"
   say "running the NemoClaw installer (about 8 minutes the first time)"
-  bash "$D/nemoclaw.sh" > "$LOGS/nemoclaw-install.log" 2>&1 || { say "installer failed: see $LOGS/nemoclaw-install.log"; exit 1; }
+  bash "$D/nemoclaw.sh" > "$LOGS/nemoclaw-install.log" 2>&1 || retry_v2 || { say "installer failed: see $LOGS/nemoclaw-install.log"; exit 1; }
   rm -rf "$D"
 fi
 say "installed: $(nemoclaw --version 2> /dev/null | tail -1), $(openshell --version)"

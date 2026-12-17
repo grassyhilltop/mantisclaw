@@ -16,7 +16,7 @@ page shows every refusal.
 |---|---|
 | **Try the page** | https://grassyhilltop.github.io/mantisclaw/ |
 | **Start a GPU for it** | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/grassyhilltop/mantisclaw/blob/main/colab/mantisclaw_colab.ipynb) on a Colab T4: 94 to 127 s to a working agent (5 runs). Use a **paid runtime** (about 1.3 compute units, roughly $0.13, an hour): Colab's FAQ does not allow free runtimes to be used mainly through another web UI. Or run it on your own NVIDIA GPU. |
-| **Put a real NemoClaw sandbox in front** | `tools/sandbox_up.sh <address>` on any machine with Docker, or [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/grassyhilltop/mantisclaw?quickstart=1) (not yet tried in a Codespace) |
+| **Put a real NemoClaw sandbox in front** | `tools/sandbox_up.sh <address>` on any machine with Docker, or [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/grassyhilltop/mantisclaw?quickstart=1) (in a Codespace: 25 of 25 policy checks, `tools/codespace_test.sh`) |
 | **Proof NemoClaw installs unattended** | [![sandbox](https://github.com/grassyhilltop/mantisclaw/actions/workflows/sandbox.yml/badge.svg)](https://github.com/grassyhilltop/mantisclaw/actions/workflows/sandbox.yml) NemoClaw + OpenShell on a stock GitHub machine, 25 of 25 policy checks (Balanced tier, a local model, no MCP: not the MantisClaw sandbox itself) |
 
 ### Key numbers
@@ -381,7 +381,7 @@ v0.0.148, used here, installs and pins 0.0.116.
 |---|---|---|
 | A GitHub-hosted Linux machine (Actions, `ubuntu-24.04`) | **works**: unattended install in 295 s, 25 of 25 policy checks | this repository's `sandbox` workflow, `results/nemoclaw/github_actions/` |
 | A cloud container with Docker (4 vCPU, 16 GB) | **works** | `nemoclaw/README.md` |
-| GitHub Codespaces, 4-core (30 free hours a month) | **likely, not yet tried**: same kind of machine as above, Docker included | `.devcontainer/` prints the answer when a Codespace starts |
+| GitHub Codespaces, 4-core (30 free hours a month) | **works**: kernel 6.8 with Landlock ABI 4, no systemd; `tools/codespace_test.sh` installed NemoClaw unattended in 265 s and passed 25 of 25 policy checks. It needed the stand-in `systemctl` in `nemoclaw/no_systemd.sh`, and the first try's leftover gateway needed `providers_v2_enabled` (the script now does both). The same dev container on a GitHub machine (the `codespace-twin` workflow): 25 of 25 at the first try, 293 s | `results/nemoclaw/codespaces/`, `results/nemoclaw/codespace_twin/` |
 | NVIDIA Brev (GPU VM from a shareable "Launchable") | NVIDIA's own NemoClaw path; GPU and sandbox on one machine; paid by the hour; not tried | NVIDIA docs |
 | Google Colab, any tier | **cannot**: no namespaces, no Landlock | `results/nemoclaw/colab_probe/` |
 | mybinder.org | no: 1 to 2 GB of RAM | Binder's guidelines |
@@ -455,7 +455,7 @@ because it is in range. The shorter 8-request eval passed 8 of 8 on the T4 and o
   in-browser speed on a real laptop is Fast Eyes' own figure, not measured here.
 * Every agent task was run once or a few times. The tables show what happened, not success rates.
 * Voice input uses the browser's speech recognition (Chrome, Edge or Safari); it was tested with a stand-in, not a microphone.
-* Not tried: a Codespace, Brev, a Mac as the sandbox host, the Hermes harness, NemoClaw's experimental computer-use
+* Not tried: MantisClaw's own sandbox against a T4 from a Codespace (part 2 of `tools/codespace_test.sh`), Brev, a Mac as the sandbox host, the Hermes harness, NemoClaw's experimental computer-use
   agent, the real robot arm.
 
 ## Layout

@@ -1,0 +1,5 @@
+== this machine has what OpenShell needs (Landlock ABI 4, Docker present)
+== installing NemoClaw, OpenShell and Nemotron 3.5 Bolt E2B on the CPU (unattended, about 5 to 8 minutes)
+== policy probe from inside the sandbox (25 checks)
+**0 passed, 25 failed.**
+== part 2 skipped: run again with the address your notebook printed to test MantisClaw's sandbox
