@@ -224,22 +224,27 @@ class Detector:
         self.lock = threading.Lock()
         self.name, self.backend, self.half = name, "torch", False
         self.device = 0 if torch.cuda.is_available() else "cpu"
-        model = YOLO(name)
-        if backend in ("auto", "tensorrt") and torch.cuda.is_available():
-            try:
+        engine = name if name.endswith(".engine") else os.path.splitext(name)[0] + ".engine"
+        if os.path.exists(engine) and torch.cuda.is_available() and backend != "torch":
+            model = YOLO(engine)                      # an engine built earlier for this GPU: no rebuild
+            self.backend = "tensorrt-fp16"
+        else:
+            model = YOLO(name)
+            if backend in ("auto", "tensorrt") and torch.cuda.is_available():
                 try:
-                    engine = model.export(format="engine", quantize=16, imgsz=640, verbose=False)   # FP16
-                except (TypeError, SyntaxError, ValueError):
-                    engine = model.export(format="engine", half=True, imgsz=640, verbose=False)     # older Ultralytics
-                model = YOLO(engine)
-                self.backend = "tensorrt-fp16"
-            except Exception as e:  # no TensorRT on this machine: stay on PyTorch
-                log("TensorRT export failed, staying on PyTorch:", type(e).__name__, str(e)[:160])
-                if backend == "tensorrt":
-                    raise
-        if self.backend == "torch" and torch.cuda.is_available():
-            self.half = True
-            self.backend = "torch-cuda-fp16"
+                    try:
+                        built = model.export(format="engine", quantize=16, imgsz=640, verbose=False)   # FP16
+                    except (TypeError, SyntaxError, ValueError):
+                        built = model.export(format="engine", half=True, imgsz=640, verbose=False)     # older Ultralytics
+                    model = YOLO(built)
+                    self.backend = "tensorrt-fp16"
+                except Exception as e:  # no TensorRT on this machine: stay on PyTorch
+                    log("TensorRT export failed, staying on PyTorch:", type(e).__name__, str(e)[:160])
+                    if backend == "tensorrt":
+                        raise
+            if self.backend == "torch" and torch.cuda.is_available():
+                self.half = True
+                self.backend = "torch-cuda-fp16"
         self.model = model
         self.names = model.names
 
