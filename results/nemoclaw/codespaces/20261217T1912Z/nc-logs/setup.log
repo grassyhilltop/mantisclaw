@@ -1,0 +1,4 @@
+2026-12-17T19:12:09Z starting ollama serve
+2026-12-17T19:12:14Z pulling nemotron-3.5-bolt:e2b
+2026-12-17T19:12:14Z NemoClaw is installed: onboarding sandbox bolt-claw
+2026-12-17T19:16:59Z onboarding failed: see results/nemoclaw/codespaces/20261217T1912Z/nc-logs/nemoclaw-install.log

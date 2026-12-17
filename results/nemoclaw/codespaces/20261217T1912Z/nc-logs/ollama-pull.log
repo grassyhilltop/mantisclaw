@@ -1,0 +1,12 @@
+[?2026h[?25l[1Gpulling manifest ⠋ [K[?25h[?2026l[?2026h[?25l[1Gpulling manifest ⠙ [K[?25h[?2026l[?2026h[?25l[1Gpulling manifest ⠹ [K[?25h[?2026l[?2026h[?25l[1Gpulling manifest [K
+pulling ca72b685d193: 100% ▕██████████████████▏ 4.1 GB                         [K
+pulling 600cc67cc4cb: 100% ▕██████████████████▏  11 KB                         [K
+pulling 80472443a009: 100% ▕██████████████████▏  229 B                         [K
+pulling bf6afc09321c: 100% ▕██████████████████▏ 2.6 KB                         [K
+pulling 18eccbec0d75: 100% ▕██████████████████▏  469 B                         [K
+pulling 454f6cdd62db: 100% ▕██████████████████▏  163 B                         [K
+pulling 79adee5f44de: 100% ▕██████████████████▏  234 B                         [K
+verifying sha256 digest [K
+writing manifest [K
+removing unused layers [K
+success [K[?25h[?2026l

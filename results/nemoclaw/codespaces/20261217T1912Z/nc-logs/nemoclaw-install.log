@@ -1,0 +1,64 @@
+(node:7458) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [non-interactive] Agent: OpenClaw
+
+  NemoClaw Onboarding
+  (non-interactive mode)
+  ===================
+
+  [1/8] Preflight checks
+  ──────────────────────────────────────────────────
+  ✓ Docker daemon: server 29.10.2
+  ✓ Docker can start bridge containers
+  ✓ Docker container DNS resolution works
+  ✓ Container runtime: docker
+  ✓ Container runtime resources: 4 vCPU / 15.6 GiB
+  ✓ openshell CLI: openshell 0.0.116
+  ✓ Port 8080 available (OpenShell gateway)
+  ⓘ Local NIM unavailable — no GPU detected
+  ⓘ Sandbox GPU: disabled (no NVIDIA GPU detected)
+  ✓ Memory OK: 15993 MB RAM + 0 MB swap
+
+  [2/8] Starting OpenShell gateway
+  ──────────────────────────────────────────────────
+  Starting OpenShell gateway via managed service...
+  OpenShell gateway managed service failed to start (systemctl --user daemon-reload failed: System has not been booted with systemd as init system (PID 1). Can't operate.); using standalone fallback.
+  Logs: journalctl --user --unit nemoclaw-openshell-gateway --no-pager --lines=200
+  OpenShell gateway managed service could not be stopped (System has not been booted with systemd as init system (PID 1). Can't operate.); standalone startup will verify gateway port ownership.
+  Starting OpenShell gateway...
+  Gateway log: /home/vscode/.local/state/nemoclaw/openshell-docker-gateway/openshell-gateway.log
+  ✓ Docker-driver gateway is healthy
+
+  [3/8] Configuring inference provider
+  ──────────────────────────────────────────────────
+
+  [3/8] Configuring inference provider
+  ──────────────────────────────────────────────────
+  [non-interactive] Provider: ollama
+  ✓ Using Ollama on localhost:11434 (proxy on :11435)
+  Loading Ollama model: nemotron-3.5-bolt:e2b
+  Chat Completions API available — OpenClaw will use openai-completions.
+  ✓ Using Ollama runtime context length: 65536 tokens
+
+  ──────────────────────────────────────────────────
+  Review configuration
+  ──────────────────────────────────────────────────
+  Provider:      ollama-local
+  Model:         nemotron-3.5-bolt:e2b
+  API key:       (not required for ollama-local)
+  Web search:    disabled
+  Managed tools: none
+  Messaging:     none
+  Sandbox name:  bolt-claw
+  Note:          Sandbox build typically takes 5–15 minutes on this host.
+  ──────────────────────────────────────────────────
+  Web search and messaging channels will be prompted next.
+  ⏳ Still working on Provider selection… (277s elapsed)
+  Native local inference requires providers_v2_enabled=true on gateway 'nemoclaw'.
+  NemoClaw does not activate it on existing gateways. Ask its administrator to review attached providers and enable composition with:
+    openshell settings set -g nemoclaw --global --key providers_v2_enabled --value true --yes
+  Then retry.
+
+  Onboarding did not finish. Resume from the step that failed with:
+    nemoclaw onboard --resume
+  Completed steps are skipped; pass --fresh instead to start over.
