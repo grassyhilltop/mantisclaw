@@ -261,7 +261,7 @@
     practiceOn = want;
     showLabel();
     const c = Mantis.cursor;
-    if (c && practiceOn) {
+    if (c && practiceOn && !(Mantis.chat && Mantis.chat.isOpen)) {   // an open input already says so, with examples to tap
       const ex = examples()[0];
       c.say(PRACTICE_LABEL + ".", { lines: ex ? [{ text: "Try: " + ex, tone: "note" }] : [] });
     }

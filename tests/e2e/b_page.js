@@ -355,6 +355,8 @@ async function main() {
     });
     check("real page, 390 x 844: a tap on the cursor opens the input; it fits the window above the connection chip, and its chips are big enough to tap",
           fit.open && !!bx.chat && bx.chat.l >= 0 && bx.chat.r <= bx.w && bx.chat.t >= 0 && apart(bx.chat, bx.chip) && fit.chips.length >= 6 && fit.chips.every(Boolean) && !fit.overflow, [bx, fit]);
+    const bubbles = await page.evaluate(() => [...document.querySelectorAll(".mantis-bubble")].filter((b) => b.getBoundingClientRect().height > 0).length);
+    check("real page, 390 x 844: practice mode started from the open input adds no bubble over the page (the input already says so)", bubbles === 0, bubbles);
     await shot(page, "agent-practice-phone.png");
     await watchArrivals(page);
     n0 = await page.evaluate(() => Mantis.agent.turns.length);

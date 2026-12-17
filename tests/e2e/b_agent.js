@@ -294,8 +294,8 @@ async function main() {
                flag: document.querySelector(".mantis-flag .mantis-name").textContent, bubble: Mantis.cursor.state().saying,
                buttons: [...n.querySelectorAll("button")].filter((b) => !b.hidden).map((b) => b.textContent) };
     });
-    check("the 'Practice mode' button turns practice mode on, labelled in the input '" + PRACTICE + "' and on the cursor 'Mantis \u00b7 practice mode'",
-          p.on === true && p.line === PRACTICE && p.lineShown && p.flag === "Mantis \u00b7 practice mode" && p.bubble.includes(PRACTICE) && p.buttons.join("|") === "Connect|Leave practice mode", p);
+    check("the 'Practice mode' button turns practice mode on, labelled in the input '" + PRACTICE + "' and on the cursor 'Mantis \u00b7 practice mode', with no bubble repeating the input",
+          p.on === true && p.line === PRACTICE && p.lineShown && p.flag === "Mantis \u00b7 practice mode" && p.bubble === "" && p.buttons.join("|") === "Connect|Leave practice mode", p);
     chips = await pr.evaluate(() => {
       const shown = [...document.querySelectorAll("#mantisChat .mantis-chip")].map((b) => b.textContent), m = Mantis.actions.manifest();
       return { shown: shown, doable: shown.map((text) => { const calls = Mantis.agent.match(text, m); return calls.length > 0 && calls.every((c) => Mantis.actions.check(c.name, c.args).allow); }) };
