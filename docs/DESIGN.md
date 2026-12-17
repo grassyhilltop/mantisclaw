@@ -55,8 +55,10 @@ current frame rate, counts of what is detected right now by class, people count,
 
 The first vocabulary covers: start, pause and stop the camera; objects, depth, hands, mirror, text reading on or off;
 confidence; open-vocabulary "find these things"; the world view and its people style, view and labels; the stop zone;
-and the simulated arm's skills (`pick_up`, `look_at`, `put_down`, `find`, `look_around`, `go_home`, `stop`, ...).
-Real arm motion stays behind Fast Eyes' own two-click arming, which a script cannot perform: the agent cannot arm.
+and the simulated arm's skills (`pick_up`, `look_at`, `put_down`, `find`, `open_gripper`, `stop`).
+Real arm motion stays behind Fast Eyes' own two-click arming, and no action reaches those buttons: the agent cannot
+arm. (Fast Eyes checks the clicks' count and timing, not that they are trusted, so this protects against the agent and
+accidents, not against a hostile script running in the page itself.)
 Screen sharing needs a real click and is not an action.
 
 ### mantis/link.js
@@ -150,9 +152,11 @@ action name (`url`, `navigate`, `download`, `shell`, `delete`, `login`, `pay`, .
 
 ## Two ways to run the agent
 
-* **Controller** (works everywhere, including a free Colab T4): the server asks the model for tool calls and the guard
-  filters them. The model has no shell, no browser and no network tool. This is an allowlist, not a kernel sandbox.
+* **Controller** (works wherever the server runs: a Colab T4, or your own NVIDIA GPU): the server asks the model for
+  tool calls and the guard filters them. The model has no shell, no browser and no network tool. This is an allowlist, not a kernel sandbox.
 * **NemoClaw agent** (where Docker runs): an OpenClaw agent inside an NVIDIA OpenShell sandbox reaches the same actions
-  through the server's MCP endpoint, attached with `nemoclaw <sandbox> mcp add`. OpenShell then enforces at the network
-  layer that this MCP server is the only thing the agent can reach. A Colab VM cannot host this sandbox
+  through the server's MCP endpoint, attached with `nemoclaw <sandbox> mcp add`. The agent keeps OpenClaw's own tools
+  (a shell and files in its workspace); OpenShell confines them with Landlock and seccomp and limits egress to
+  NemoClaw's baseline hosts, the model route and this server. The page's actions are the only tools that reach the
+  page. A Colab VM cannot host this sandbox
   (`nemoclaw/README.md`), so in that layout Colab serves the model and the sandbox runs on another machine.
