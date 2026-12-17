@@ -1,0 +1,52 @@
+{
+ "run": "colab/mantisclaw_colab.ipynb on a brand-new Colab T4, 17 Dec 2026",
+ "time_to_agent_s": 127,
+ "steps_s": {
+  "fetch MantisClaw and build the guard": 9.2,
+  "install and start Ollama": 63.1,
+  "download the model": 46.5,
+  "load the model onto the GPU": 5.6,
+  "start the server and the tunnel": 2.7
+ },
+ "after_agent_s": {
+  "download the vision model": 89.3,
+  "install Ultralytics": 5.7,
+  "load the vision model onto the GPU": 41.5,
+  "detector answering on PyTorch": 0.5,
+  "detector on TensorRT (prebuilt engine, after installing TensorRT)": 235.7
+ },
+ "selftest": {
+  "passed": 8,
+  "total": 8,
+  "median_wall_s": 0.24,
+  "median_tokens_per_s": 92.2,
+  "model": "nemotron-3.5-bolt:e2b"
+ },
+ "earlier_runs": [
+  {
+   "what": "same steps as a job, Bolt E4B, no prebuilt files, tunnel started last",
+   "time_to_agent_s": 367,
+   "steps_s": {
+    "guard": 5,
+    "ollama": 41,
+    "pull": 86,
+    "load": 229,
+    "server": 2,
+    "tunnel": 4
+   }
+  },
+  {
+   "what": "notebook, Bolt E2B held in RAM, no prebuilt files",
+   "time_to_agent_s": 251,
+   "steps_s": {
+    "guard": 4.9,
+    "ollama": 35.9,
+    "download": 24.4,
+    "load": 148.6,
+    "server and tunnel": 37.2
+   }
+  }
+ ],
+ "warm_reload_s": 3.6,
+ "note": "The first load of a model on a fresh GPU compiles CUDA kernels (about 125 to 150 s on a T4); the prebuilt kernel cache removes that. A second load on the same VM took 3.6 s."
+}
