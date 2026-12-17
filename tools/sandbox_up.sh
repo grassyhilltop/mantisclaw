@@ -19,6 +19,7 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"; MODEL=${MODEL:-bolt-e4b-fast}; SANDBOX
 [ -n "${MANTIS_TOKEN:-}" ] || { read -r -s -p "Token printed by the notebook: " MANTIS_TOKEN; echo; }
 export MANTIS_TOKEN COMPATIBLE_API_KEY="$MANTIS_TOKEN" NEMOCLAW_DISABLE_TELEMETRY=1 NEMOCLAW_NO_POLICY_HINT=1
 export PATH=$HOME/.local/bin:/root/.local/bin:$PATH XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+. "$HERE/nemoclaw/no_systemd.sh"
 quiet() { grep -v -E 'ExperimentalWarning|trace-warnings|CA_BUNDLE|SSL_CERT' | grep -v -F "$MANTIS_TOKEN" || true; }
 # the header goes to curl on stdin (printf is a shell builtin), never in a command line that ps can show
 code=$(printf 'Authorization: Bearer %s\n' "$MANTIS_TOKEN" | curl -s -m 30 -o /dev/null -w '%{http_code}' -H @- "$ADDR/mantis/info" || true)

@@ -20,6 +20,7 @@ cd "$(dirname "$0")/.."
 ADDR=${1:-}; ADDR=${ADDR%/}
 STAMP=$(date -u +%Y%m%dT%H%MZ); OUT=results/nemoclaw/codespaces/$STAMP; mkdir -p "$OUT"
 export PATH=$HOME/.local/bin:$PATH NEMOCLAW_DISABLE_TELEMETRY=1 NEMOCLAW_NO_POLICY_HINT=1
+. nemoclaw/no_systemd.sh
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 say() { echo "== $*" | tee -a "$OUT/summary.txt"; }
 command -v python3 > /dev/null || { echo "installing python3"; sudo apt-get update -qq && sudo apt-get install -y -qq python3 > /dev/null; }

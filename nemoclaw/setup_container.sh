@@ -16,6 +16,7 @@
 set -euo pipefail
 LOGS=${1:-/tmp/nemoclaw-setup-logs}; MODEL=${MODEL:-nemotron-3.5-bolt:e2b}; SANDBOX=${SANDBOX:-bolt-claw}; TIER=${TIER:-balanced}
 mkdir -p "$LOGS"; export PATH=$HOME/.local/bin:/root/.local/bin:$PATH
+. "$(dirname "$0")/no_systemd.sh"
 SUDO=""; [ "$(id -u)" = 0 ] || SUDO=sudo            # as an ordinary user, only the package installs need root
 say() { echo "$(date -u +%FT%TZ) $*" | tee -a "$LOGS/setup.log"; }
 
