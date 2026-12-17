@@ -1,0 +1,23 @@
+Couldn't find '/home/vscode/.ollama/id_ed25519'. Generating new private key.
+Your new public key is: 
+
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILgpCvYy2i9T22hOENAEEI9v57CpCGGMhfPhZVzIXeLX
+
+time=2026-12-17T17:45:52.100Z level=INFO source=routes.go:2517 msg="server config" env="map[CUDA_VISIBLE_DEVICES: GGML_VK_VISIBLE_DEVICES: GPU_DEVICE_ORDINAL: HIP_VISIBLE_DEVICES: HSA_OVERRIDE_GFX_VERSION: HTTPS_PROXY: HTTP_PROXY: LLAMA_ARG_FIT: LLAMA_ARG_FIT_TARGET: NO_PROXY: OLLAMA_CONTEXT_LENGTH:0 OLLAMA_CREATE_REMOTE:false OLLAMA_DEBUG:INFO OLLAMA_DEBUG_LOG_REQUESTS:false OLLAMA_EDITOR: OLLAMA_FLASH_ATTENTION:false OLLAMA_GO_TEMPLATE:true OLLAMA_GPU_OVERHEAD:0 OLLAMA_HOST:http://127.0.0.1:11434 OLLAMA_IGPU_ENABLE: OLLAMA_KEEP_ALIVE:5m0s OLLAMA_KV_CACHE_DIR: OLLAMA_KV_CACHE_DISK_SIZE: OLLAMA_KV_CACHE_DISK_TTL: OLLAMA_KV_CACHE_POLICY: OLLAMA_KV_CACHE_TYPE: OLLAMA_LLM_LIBRARY: OLLAMA_LOAD_TIMEOUT:5m0s OLLAMA_MAX_LOADED_MODELS:0 OLLAMA_MAX_QUEUE:512 OLLAMA_MAX_TRANSFER_STREAMS:4 OLLAMA_MODELS:/home/vscode/.ollama/models OLLAMA_NOHISTORY:false OLLAMA_NOPRUNE:false OLLAMA_NO_CLOUD:false OLLAMA_NUM_PARALLEL:0 OLLAMA_ORIGINS:[http://localhost https://localhost http://localhost:* https://localhost:* http://127.0.0.1 https://127.0.0.1 http://127.0.0.1:* https://127.0.0.1:* http://0.0.0.0 https://0.0.0.0 http://0.0.0.0:* https://0.0.0.0:* app://* file://* tauri://* vscode-webview://* vscode-file://*] OLLAMA_REMOTES:[ollama.com] OLLAMA_SCHED_SPREAD:false OLLAMA_VULKAN:true ROCR_VISIBLE_DEVICES: http_proxy: https_proxy: no_proxy:]"
+time=2026-12-17T17:45:52.101Z level=INFO source=routes.go:2519 msg="Ollama cloud disabled: false"
+time=2026-12-17T17:45:52.101Z level=INFO source=images.go:1033 msg="total blobs: 0"
+time=2026-12-17T17:45:52.102Z level=INFO source=images.go:1042 msg="total unused blobs removed: 0"
+time=2026-12-17T17:45:52.103Z level=INFO source=routes.go:2577 msg="Listening on 127.0.0.1:11434 (version 0.40.23)"
+time=2026-12-17T17:45:52.104Z level=INFO source=runner.go:60 msg="discovering available GPUs..."
+time=2026-12-17T17:45:52.207Z level=INFO source=model_recommendations.go:177 msg="model recommendations cache sleep scheduled" wait=4h42m47.616627409s consecutive_failures=0
+time=2026-12-17T17:45:52.269Z level=INFO source=types.go:50 msg="inference compute" id=cpu library=cpu compute="" name=cpu description=cpu libdirs=ollama driver="" pci_id="" type="" total="15.6 GiB" available="9.1 GiB"
+time=2026-12-17T17:45:52.269Z level=INFO source=routes.go:2633 msg="vram-based default context" total_vram="0 B" default_num_ctx=4096
+[GIN] 2026/12/17 - 17:45:52 | 200 |   1.07ms |       127.0.0.1 | GET      "/api/version"
+[GIN] 2026/12/17 - 17:45:52 | 200 | 24.596µs |       127.0.0.1 | HEAD     "/"
+time=2026-12-17T17:45:53.772Z level=INFO source=download.go:182 msg="downloading ca72b685d193 in 16 255 MB part(s)"
+time=2026-12-17T17:46:40.694Z level=INFO source=download.go:182 msg="downloading 600cc67cc4cb in 1 11 KB part(s)"
+time=2026-12-17T17:46:41.352Z level=INFO source=download.go:182 msg="downloading 80472443a009 in 1 229 B part(s)"
+time=2026-12-17T17:46:41.626Z level=INFO source=download.go:182 msg="downloading bf6afc09321c in 1 2.6 KB part(s)"
+time=2026-12-17T17:46:41.844Z level=INFO source=download.go:182 msg="downloading 18eccbec0d75 in 1 469 B part(s)"
+time=2026-12-17T17:46:42.174Z level=INFO source=download.go:182 msg="downloading 454f6cdd62db in 1 163 B part(s)"
+[GIN] 2026/12/17 - 17:47:10 | 200 |    1m10s |       127.0.0.1 | POST     "/api/pull"

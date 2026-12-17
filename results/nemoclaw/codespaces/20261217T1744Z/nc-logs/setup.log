@@ -1,0 +1,6 @@
+2026-12-17T17:45:00Z installing Ollama
+2026-12-17T17:45:51Z starting ollama serve
+2026-12-17T17:45:52Z pulling nemotron-3.5-bolt:e2b
+2026-12-17T17:47:10Z installer sha256 53e8da61f16c5cc971a266e5e7d40eebbab08c264f98c03e59a868533456ce42
+2026-12-17T17:47:10Z running the NemoClaw installer (about 8 minutes the first time)
+2026-12-17T17:49:21Z installer failed: see results/nemoclaw/codespaces/20261217T1744Z/nc-logs/nemoclaw-install.log
