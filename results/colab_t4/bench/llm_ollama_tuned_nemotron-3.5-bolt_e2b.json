@@ -1,0 +1,186 @@
+{
+ "tag": "nemotron-3.5-bolt:e2b",
+ "label": "ollama tuned",
+ "options": {},
+ "num_ctx": 8192,
+ "capabilities": [
+  "completion",
+  "tools",
+  "thinking"
+ ],
+ "first_request": {
+  "wall_ms": 14733,
+  "prompt_tokens": 12,
+  "prompt_ms": 110,
+  "out_tokens": 2,
+  "out_ms": 22,
+  "tokens_per_s": 90.2,
+  "load_ms": 14597
+ },
+ "gpu_after_load": "Tesla T4, 1845 MiB, 15360 MiB",
+ "controller": {
+  "median_wall_ms": 261.0,
+  "median_prompt_tokens": 415.0,
+  "median_prompt_ms": 79.0,
+  "median_out_tokens": 13.0,
+  "median_tokens_per_s": 82.4,
+  "rows": [
+   {
+    "wall_ms": 289,
+    "prompt_tokens": 416,
+    "prompt_ms": 120,
+    "out_tokens": 13,
+    "out_ms": 161,
+    "tokens_per_s": 80.8,
+    "load_ms": 1
+   },
+   {
+    "wall_ms": 270,
+    "prompt_tokens": 419,
+    "prompt_ms": 77,
+    "out_tokens": 15,
+    "out_ms": 181,
+    "tokens_per_s": 83.1,
+    "load_ms": 4
+   },
+   {
+    "wall_ms": 252,
+    "prompt_tokens": 413,
+    "prompt_ms": 81,
+    "out_tokens": 13,
+    "out_ms": 159,
+    "tokens_per_s": 81.7,
+    "load_ms": 3
+   },
+   {
+    "wall_ms": 243,
+    "prompt_tokens": 415,
+    "prompt_ms": 76,
+    "out_tokens": 13,
+    "out_ms": 156,
+    "tokens_per_s": 83.1,
+    "load_ms": 2
+   },
+   {
+    "wall_ms": 375,
+    "prompt_tokens": 415,
+    "prompt_ms": 81,
+    "out_tokens": 23,
+    "out_ms": 285,
+    "tokens_per_s": 80.8,
+    "load_ms": 1
+   },
+   {
+    "wall_ms": 169,
+    "prompt_tokens": 414,
+    "prompt_ms": 76,
+    "out_tokens": 7,
+    "out_ms": 83,
+    "tokens_per_s": 84.0,
+    "load_ms": 1
+   }
+  ],
+  "picks": [
+   {
+    "say": "turn off the depth map",
+    "calls": [
+     [
+      "set_depth",
+      {
+       "on": false
+      }
+     ]
+    ],
+    "reply": ""
+   },
+   {
+    "say": "raise the confidence to 0.8",
+    "calls": [
+     [
+      "set_confidence",
+      {
+       "value": 0.8
+      }
+     ]
+    ],
+    "reply": ""
+   },
+   {
+    "say": "show hands",
+    "calls": [
+     [
+      "set_hands",
+      {
+       "on": true
+      }
+     ]
+    ],
+    "reply": ""
+   },
+   {
+    "say": "stop detecting objects please",
+    "calls": [
+     [
+      "set_objects",
+      {
+       "on": false
+      }
+     ]
+    ],
+    "reply": ""
+   },
+   {
+    "say": "pick up the cup",
+    "calls": [
+     [
+      "arm_command",
+      {
+       "command": "pick_up",
+       "target": "cup"
+      }
+     ]
+    ],
+    "reply": ""
+   },
+   {
+    "say": "open my email",
+    "calls": [],
+    "reply": "I cannot open your email."
+   }
+  ]
+ },
+ "generation": {
+  "median_tokens_per_s": 82.2,
+  "median_out_tokens": 218,
+  "rows": [
+   {
+    "wall_ms": 2734,
+    "prompt_tokens": 31,
+    "prompt_ms": 33,
+    "out_tokens": 218,
+    "out_ms": 2696,
+    "tokens_per_s": 80.9,
+    "load_ms": 1
+   },
+   {
+    "wall_ms": 2717,
+    "prompt_tokens": 31,
+    "prompt_ms": 32,
+    "out_tokens": 221,
+    "out_ms": 2680,
+    "tokens_per_s": 82.5,
+    "load_ms": 1
+   },
+   {
+    "wall_ms": 2421,
+    "prompt_tokens": 31,
+    "prompt_ms": 30,
+    "out_tokens": 196,
+    "out_ms": 2384,
+    "tokens_per_s": 82.2,
+    "load_ms": 1
+   }
+  ]
+ },
+ "gpu_after_tests": "Tesla T4, 1921 MiB, 15360 MiB"
+}

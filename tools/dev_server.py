@@ -35,6 +35,9 @@ TYPES = {".js": "text/javascript", ".mjs": "text/javascript", ".json": "applicat
          ".stl": "model/stl", ".urdf": "application/xml", ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".md": "text/markdown; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".ipynb": "application/json"}
 HIDDEN = (".git", "__pycache__", ".pytest_cache")
+# The page's "This computer" steps write the server's token to mantis_token in the checkout (and the server keeps a
+# time stamp beside it): never served, wherever they lie.
+PRIVATE = ("mantis_token", "mantis_last_request")
 
 
 def resolve(mounts: dict, url_path: str):
@@ -44,7 +47,7 @@ def resolve(mounts: dict, url_path: str):
         if path == prefix.rstrip("/") or path.startswith(prefix):
             rel = path[len(prefix):].lstrip("/")
             parts = [p for p in rel.split("/") if p]
-            if any(p in HIDDEN or p.startswith(".") for p in parts):
+            if any(p in HIDDEN or p in PRIVATE or p.startswith(".") for p in parts):
                 return None
             full = os.path.realpath(os.path.join(folder, *parts))
             base = os.path.realpath(folder)

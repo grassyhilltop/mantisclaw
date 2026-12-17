@@ -1,0 +1,20 @@
+{
+ "time_to_agent_s": 367,
+ "model": "nemotron-3.5-bolt:e4b",
+ "steps_s": {
+  "clone": 0,
+  "guard": 5,
+  "ollama": 41,
+  "pull": 86,
+  "load": 229,
+  "server": 2,
+  "tunnel": 4
+ },
+ "machine": [
+  "Tesla T4, 15360 MiB, 580.82.07",
+  "2",
+  "Mem:           12975        1089        8965           2        3240       11886",
+  "overlay         236G   85M  236G   1% /",
+  "Python 3.13.18"
+ ]
+}

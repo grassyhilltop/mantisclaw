@@ -1,0 +1,16 @@
+0.36.864.806 I slot print_timing: id  0 | task 0 | draft acceptance = 0.16667 (    1 accepted /     6 generated), mean len =  2.00
+0.37.707.761 I slot print_timing: id  0 | task 5 | draft acceptance = 0.07143 (    1 accepted /    14 generated), mean len =  1.50
+0.38.206.481 I slot print_timing: id  0 | task 11 | draft acceptance = 0.20000 (    7 accepted /    35 generated), mean len =  2.40
+0.38.735.641 I slot print_timing: id  0 | task 20 | draft acceptance = 0.19048 (    8 accepted /    42 generated), mean len =  2.33
+0.39.380.678 I slot print_timing: id  0 | task 30 | draft acceptance = 0.14286 (    7 accepted /    49 generated), mean len =  2.00
+0.39.661.030 I slot print_timing: id  0 | task 41 | draft acceptance = 0.07143 (    1 accepted /    14 generated), mean len =  1.50
+0.40.480.074 I slot print_timing: id  0 | task 47 | draft acceptance = 0.17143 (   12 accepted /    70 generated), mean len =  2.20
+0.40.749.395 I slot print_timing: id  0 | task 61 | draft acceptance = 0.28571 (    4 accepted /    14 generated), mean len =  3.00
+0.41.840.133 I slot print_timing: id  0 | task 67 | draft acceptance = 0.14286 (   14 accepted /    98 generated), mean len =  2.00
+0.47.589.190 I slot print_timing: id  0 | task 84 | draft acceptance = 0.18166 (  103 accepted /   567 generated), mean len =  2.27
+0.54.225.019 I slot print_timing: id  0 | task 168 | draft acceptance = 0.16283 (  106 accepted /   651 generated), mean len =  2.14
+1.01.108.500 I slot print_timing: id  0 | task 264 | draft acceptance = 0.16071 (  108 accepted /   672 generated), mean len =  2.12
+1.02.243.328 I slot print_timing: id  0 | task 363 | draft acceptance = 0.37037 (   20 accepted /    54 generated), mean len =  3.22
+1.03.651.005 I slot print_timing: id  0 | task 376 | draft acceptance = 0.40187 (   43 accepted /   107 generated), mean len =  3.69
+1.04.150.151 I slot print_timing: id  0 | task 396 | draft acceptance = 0.33333 (    7 accepted /    21 generated), mean len =  3.33
+1.05.140.805 I slot print_timing: id  0 | task 403 | draft acceptance = 0.30000 (   21 accepted /    70 generated), mean len =  3.10

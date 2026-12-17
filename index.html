@@ -4,11 +4,12 @@
        1. <base href="/fast-eyes/"> first in <head>, so every model, mesh, media file and module still loads from the
           Fast Eyes site on the same origin;
        2. the title and the description;
-       3. the MantisClaw stylesheet, last in <head>;
-       4. the line under the heading that says what this page is (it replaces the byline), and four code comments
-          reworded so that no person is named in this file;
-       5. at the end of <body>: a click handler for in-page "#" links (the base tag would send them to Fast Eyes)
-          and the MantisClaw scripts, by absolute path.
+       3. the MantisClaw stylesheet and the style of the MantisClaw card, last in <head>;
+       4. the MantisClaw card, first in the page (<section id="mantisIntro">): what this is, and three ways to start;
+       5. the byline under the heading is gone, and four code comments are reworded, so that no person is named in
+          this file;
+       6. at the end of <body>: a click handler for in-page "#" links (the base tag would send them to Fast Eyes),
+          the card's buttons, and the MantisClaw scripts, by absolute path.
      To update: copy the newer Fast Eyes index.html and make the same edits. -->
 <html lang="en">
 <head>
@@ -414,6 +415,28 @@ button.danger { background: #b91c1c; color: #fff; border-color: #7f1d1d; font-we
 @media (max-width: 900px) { .main.world-on .duo, .main.dash .duo { grid-template-columns: minmax(0, 1fr); grid-template-areas: none; } .main.dash #world, .main.dash #worldSlot { grid-area: auto; aspect-ratio: 16 / 9; min-height: 0; } .main.dash #wristPanel, .main.dash #stage, .main.dash #tofPanel { grid-area: auto; } #duo { order: 0; } }
 </style>
 <link rel="stylesheet" href="/mantisclaw/mantis/mantis.css?v=2026-12-17a">
+<style id="mantisIntroStyle">
+/* The MantisClaw card at the top: the page's own card, buttons and colours. */
+.mantis-intro { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 10px; padding: 12px 16px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 20px; align-items: center; margin-right: 0; }
+.mantis-intro h2 { font: 800 20px/1.2 var(--f-head); margin: 0; letter-spacing: -.01em; color: var(--ink); text-transform: none; }
+.mantis-intro h2 small { font: 500 14px/1.2 var(--f-body); color: var(--ink-2); margin-left: 6px; letter-spacing: 0; }
+.mantis-intro p { margin: 4px 0 0; color: var(--ink-2); max-width: 78ch; }
+.mantis-intro p b { color: var(--ink); }
+.mantis-intro a { color: var(--accent); }
+.mantis-intro .mi-go { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.mantis-intro .mi-btn { display: inline-flex; align-items: center; gap: 8px; font: 600 15px/1.2 var(--f-body); padding: 9px 14px; border-radius: 10px;
+  border: 2px solid var(--accent); background: var(--card); color: var(--ink); text-decoration: none; cursor: pointer; white-space: nowrap; }
+.mantis-intro .mi-btn.on { background: var(--accent); color: var(--accent-ink); }
+.mantis-intro .mi-btn:hover { filter: brightness(1.08); }
+.mantis-intro .mi-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mantis-intro .mi-foot { grid-column: 1 / -1; font-size: 13px; margin: 0; max-width: none; }
+.mantis-intro #mantisIntroMsg:empty { display: none; }
+.mantis-intro #mantisIntroMsg { grid-column: 1 / -1; margin: 0; font-size: 14px; color: var(--ink); max-width: none; }
+@media (min-width: 641px) { .mantis-intro { margin-top: 28px; } }   /* room for the connection chip, fixed at the top right */
+@media (max-width: 900px) { .mantis-intro { grid-template-columns: minmax(0, 1fr); } .mantis-intro .mi-go { justify-content: flex-start; } }
+@media (max-width: 640px) { .mantis-intro { padding-bottom: 14px; } .mantis-intro .mi-btn { flex: 1 1 auto; justify-content: center; } }
+</style>
 <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
   "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
@@ -426,11 +449,28 @@ button.danger { background: #b91c1c; color: #fff; border-color: #7f1d1d; font-we
 <div id="armedBar" hidden role="alert"><span id="armedText">ARMED</span><button id="armedStop" type="button">STOP</button></div>
 <div id="stopFlash" hidden aria-hidden="true"></div>
 <div class="wrap">
+  <!-- MantisClaw: what this page adds to Fast Eyes, and three ways to start. The buttons are wired at the end of <body>. -->
+  <section class="mantis-intro" id="mantisIntro" aria-labelledby="mantisIntroHead">
+    <div>
+      <h2 id="mantisIntroHead">MantisClaw <small>Fast Eyes with an agent you can talk to</small></h2>
+      <p><b>Talk to this page and it works its own controls for you.</b> The agent is NVIDIA Nemotron 3.5 Bolt, running on your
+        own GPU or on a free Colab T4. It can only press this page’s controls; a guard refuses everything else.</p>
+    </div>
+    <div class="mi-go">
+      <a class="mi-btn on" id="mantisIntroColab" role="button" target="_blank" rel="noopener"
+        href="https://colab.research.google.com/github/grassyhilltop/mantisclaw/blob/main/colab/mantisclaw_colab.ipynb"
+        title="Opens the notebook in Colab, in a new tab. Run its cells; the last one prints a link back to this page.">Start a free Colab GPU</a>
+      <button class="mi-btn" id="mantisIntroLocal" type="button" title="The commands to start the model and the server on this computer, and where to paste the token">Use this computer</button>
+      <button class="mi-btn" id="mantisIntroPractice" type="button" title="Practice mode: no language model. A keyword matcher picks from this page’s actions.">Try it without a model</button>
+    </div>
+    <p id="mantisIntroMsg" role="status" aria-live="polite"></p>
+    <p class="mi-foot"><a href="https://github.com/grassyhilltop/mantisclaw" target="_blank" rel="noopener">The code, on GitHub</a> ·
+      <a href="https://grassyhilltop.github.io/fast-eyes/" target="_blank" rel="noopener">The original Fast Eyes page</a> ·
+      The camera stays in this tab unless you connect a server that you started.</p>
+  </section>
   <div class="intro" id="intro">
   <header>
     <h1>Fast Eyes</h1>
-    <p class="byline" id="mantisNote"><b>MantisClaw</b>: a copy of <a href="https://grassyhilltop.github.io/fast-eyes/">Fast Eyes</a> with an agent you can talk to
-      (<a href="https://github.com/grassyhilltop/mantisclaw" target="_blank" rel="noopener">code</a>). The camera stays in this tab unless you connect your own server.</p>
     <p><b>Fast Eyes is an educational library for teaching the foundations of fast, local AI perception</b>: what a robot or
       any other physical AI needs when there is no internet and it has to act on its own sensors. A small model on a laptop
       finds people, their heads and hands, the things around them and how far away they are in a few milliseconds a frame
@@ -4809,6 +4849,31 @@ document.addEventListener('click', function (e) {
   el.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
   try { history.replaceState(history.state, '', location.pathname + location.search + (id ? '#' + encodeURIComponent(id) : '')); } catch (err) { /* the address bar stays as it was */ }
 });
+</script>
+<!-- The MantisClaw card's buttons. The first is a plain link (the notebook, in a new tab). Mantis is looked up at the
+     click, so a script that did not load only costs its own button. Messages are set as text. -->
+<script>
+(function () {
+  var byId = function (id) { return document.getElementById(id); };
+  var say = function (text) { var m = byId('mantisIntroMsg'); if (m) m.textContent = text; };
+  var local = byId('mantisIntroLocal'), practice = byId('mantisIntroPractice');
+  if (local) local.addEventListener('click', function () {
+    var link = window.Mantis && window.Mantis.link;
+    if (!link || typeof link.open !== 'function') { say('The connection panel did not load. Reload the page.'); return; }
+    say(''); link.open('local');
+    var panel = byId('mantisLinkPanel'); if (panel && panel.focus) panel.focus();
+  });
+  if (practice) practice.addEventListener('click', function () {
+    var M = window.Mantis || {}, agent = M.agent;
+    if (!agent || typeof agent.practice !== 'function') { say('Practice mode is not on this page yet. Connect a server instead: one of the other two buttons.'); return; }
+    var on = false;
+    try { on = agent.practice(true) === true; } catch (e) { console.error(e); }
+    if (on) { try { if (M.chat && typeof M.chat.open === 'function') M.chat.open(); } catch (e) { console.error(e); } }
+    say(on ? 'Practice mode is on: no language model, a keyword matcher picks from this page’s actions. Type what you want, for example “start the camera”.'
+      : M.link && M.link.status && M.link.status.connected ? 'A server is connected, so its model answers. Disconnect it to practise without a model.'
+      : 'Practice mode did not start.');
+  });
+})();
 </script>
 <!-- The agent's scripts, by absolute path (the base tag points every relative path at Fast Eyes). Each attaches to window.Mantis. -->
 <script src="/mantisclaw/mantis/actions.js?v=2026-12-17a"></script>

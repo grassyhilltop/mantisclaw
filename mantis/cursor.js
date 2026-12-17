@@ -12,8 +12,11 @@
      Mantis.cursor.say(text)               speech bubble at the cursor; it hides by itself
      Mantis.cursor.dock()                  -> Promise<boolean>; back to the resting place, where it stays as the page scrolls
 
-   Also: hide(), hush() (take the bubble down), busy(on) (dots after the name), awake(on) (do not fade while true),
-   state(), dockSpot(), on("tap" | "arrive", fn), el.
+   Also: hide(), hush() (take the bubble down), busy(on) (dots after the name and a slow pulse round the arrow while
+   the agent waits for its model), awake(on) (do not fade while true), state(), dockSpot(), el,
+   on("tap" | "aim" | "arrive", fn). show(label) with a new label renames the cursor: the agent uses that to say who
+   is driving. "aim" fires once the page has scrolled the target into view and before the cursor leaves for it, with
+   the target's place in the window, so that anything lying over that spot can step aside.
 
    Styles are in mantis.css. Nothing in the cursor's layer takes a click except the resting cursor and a bubble's
    close button, so it can never sit between a person and a control. */
@@ -31,7 +34,7 @@
   const motionQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
   const reduced = () => !!(motionQuery && motionQuery.matches);
 
-  const listeners = { tap: [], arrive: [] };
+  const listeners = { tap: [], aim: [], arrive: [] };
   function on(type, fn) {
     if (listeners[type] && typeof fn === "function") listeners[type].push(fn);
     return api;
@@ -46,7 +49,7 @@
   let pos = { x: 0, y: 0 };
   let docked = false, placed = false, shown = false, isBusy = false, keepAwake = false;
   let anim = 0, endFlight = null, backstop = 0, moveSeq = 0, arcFlip = 1;
-  let idleTimer = 0, holdTimer = 0, bubbleTimer = 0, waveTimer = 0, pendingSay = null, saying = "";
+  let idleTimer = 0, holdTimer = 0, bubbleTimer = 0, waveTimer = 0, pendingSay = null, saying = "", bubbleWatch = null;
 
   const vw = () => document.documentElement.clientWidth || window.innerWidth;
   const vh = () => document.documentElement.clientHeight || window.innerHeight;
@@ -138,10 +141,24 @@
     if (!cursor) return;
     cursor.classList.toggle("mantis-flip", !docked && pos.x + 13 + flagWidth() > window.scrollX + vw() - 10);
   }
+  /* Something else of this page's may already sit in the bottom right corner: on a narrow window the connection chip
+     of link.js does. Then everything of ours along the bottom edge rests above it (mantis.css reads --mantis-lift). */
+  let lifted = -1;
+  function lift() {
+    let up = 0;
+    const h = vh(), w = vw();
+    const els = document.querySelectorAll("#mantisLinkChip, [data-mantis-corner]");
+    for (let i = 0; i < els.length; i++) {
+      const r = els[i].getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && r.bottom > h - 70 && r.top > h - 130 && r.right > w - 160) up = Math.max(up, Math.round(h - r.top + 4));
+    }
+    if (up !== lifted) { lifted = up; document.documentElement.style.setProperty("--mantis-lift", up + "px"); }
+    return up;
+  }
   /* The resting place, in viewport pixels: bottom right, far enough in for the name tag and its dots. */
   function dockSpot() {
     ensure();
-    return { x: Math.max(16, vw() - flagWidth() - 13 - 30), y: Math.max(16, vh() - keyboard() - 58) };
+    return { x: Math.max(16, vw() - flagWidth() - 13 - 30), y: Math.max(16, vh() - keyboard() - 58 - lift()) };
   }
   function docPos() {
     return docked ? { x: pos.x + window.scrollX, y: pos.y + window.scrollY } : { x: pos.x, y: pos.y };
@@ -265,6 +282,7 @@
     if (newLabel != null && String(newLabel).trim()) {
       label = String(newLabel).trim().slice(0, 40);
       nameEl.textContent = label;
+      orientFlag();
     }
     cursor.hidden = false;
     shown = true;
@@ -293,6 +311,7 @@
     clearTimeout(holdTimer);
     return (el ? intoView(el) : Promise.resolve()).then(() => new Promise((resolve) => {
       if (seq !== moveSeq) { resolve(false); return; }           // a newer move took over while the page scrolled
+      if (el) emit("aim", { target: target, rect: el.getBoundingClientRect() });
       const aim = el ? () => pointIn(el) : () => ({ x: +target.x, y: +target.y });
       fly(aim, opts.ms, (arrived) => {
         if (arrived) {
@@ -341,6 +360,7 @@
   function killBubble() {
     clearTimeout(bubbleTimer);
     pendingSay = null;
+    if (bubbleWatch) { bubbleWatch.disconnect(); bubbleWatch = null; }
     if (!bubble) return;
     const b = bubble;
     bubble = null;
@@ -394,46 +414,8 @@
     return pick;
   }
 
-  /* say(text) is the contract. The second argument is optional: {tone: "error"} tints the bubble, {lines: [{text,
-     tone}]} adds short lines under the text (the agent lists refusals there, in red), {hold: true} keeps it up. */
-  function say(text, opts) {
-    opts = opts || {};
-    text = String(text == null ? "" : text).trim();
-    const extra = Array.isArray(opts.lines) ? opts.lines.filter((l) => l && l.text) : [];
-    if (!text && !extra.length) return api;
-    show();
-    if (anim) { pendingSay = [text, opts]; return api; }         // speak on landing, not in mid air
-    if (text.length > 400) text = text.slice(0, 399) + "\u2026";
-    clearTimeout(bubbleTimer);
-    if (bubble) { bubble.remove(); bubble = null; }
-    const b = (bubble = document.createElement("div"));
-    b.className = "mantis-bubble" + (opts.tone === "error" ? " mantis-error" : "");
-    b.setAttribute("role", "status");
-    const who = document.createElement("div");
-    who.className = "mantis-who";
-    who.appendChild(document.createElement("i"));
-    who.appendChild(document.createTextNode(NAME));
-    b.appendChild(who);
-    const x = document.createElement("span");
-    x.className = "mantis-x";
-    x.textContent = "\u00d7";
-    x.title = "Close";
-    x.addEventListener("click", (e) => { e.stopPropagation(); killBubble(); });
-    b.appendChild(x);
-    if (text) b.appendChild(document.createTextNode(text));
-    let length = text.length;
-    saying = text;
-    extra.slice(0, 6).forEach((l) => {
-      const line = document.createElement("span");
-      line.className = "mantis-line" + (l.tone === "refused" || l.tone === "error" ? " mantis-" + l.tone : "");
-      line.textContent = String(l.text).slice(0, 240);
-      length += line.textContent.length;
-      saying += (saying ? "\n" : "") + line.textContent;
-      b.appendChild(line);
-    });
-    layer.appendChild(b);
-    tighten(b);
-
+  /* Put the bubble where it belongs for where the cursor is now. */
+  function seatBubble(b) {
     const tip = viewPos(), fw = flagWidth(), flipped = cursor.classList.contains("mantis-flip");
     let box = { l: flipped ? tip.x - 9 - fw : tip.x, t: tip.y, r: flipped ? tip.x + 20 : tip.x + 13 + fw, b: tip.y + 38 };
     let joined = false;
@@ -448,13 +430,66 @@
     }
     const bw = b.offsetWidth, bh = b.offsetHeight;
     const p = placeBubble(box, bw, bh);
-    if (docked) b.classList.add("mantis-fixed");
+    b.classList.remove("mantis-above", "mantis-below", "mantis-left", "mantis-right");
+    b.classList.toggle("mantis-fixed", docked);
     b.style.left = (docked ? p.x : p.x + window.scrollX) + "px";
     b.style.top = (docked ? p.y : p.y + window.scrollY) + "px";
     b.classList.add("mantis-" + p.side);
-    if (joined) b.classList.add("mantis-notail");
+    b.classList.toggle("mantis-notail", joined);
     b.style.setProperty("--tx", Math.max(14, Math.min(tip.x + 4 - p.x, bw - 26)) + "px");
     b.style.setProperty("--ty", Math.max(14, Math.min(tip.y + 6 - p.y, bh - 26)) + "px");
+  }
+
+  /* say(text) is the contract. The second argument is optional: {tone: "error"} tints the bubble and {tone:
+     "thinking"} mutes it, {lines: [{text, tone}]} adds short lines under the text (the agent lists refusals there, in
+     red, and notes in grey), {hold: true} keeps it up until something else is said or hush() is called. */
+  function say(text, opts) {
+    opts = opts || {};
+    text = String(text == null ? "" : text).trim();
+    const extra = Array.isArray(opts.lines) ? opts.lines.filter((l) => l && l.text) : [];
+    if (!text && !extra.length) return api;
+    show();
+    if (anim) { pendingSay = [text, opts]; return api; }         // speak on landing, not in mid air
+    if (text.length > 400) text = text.slice(0, 399) + "\u2026";
+    clearTimeout(bubbleTimer);
+    if (bubbleWatch) { bubbleWatch.disconnect(); bubbleWatch = null; }
+    if (bubble) { bubble.remove(); bubble = null; }
+    const b = (bubble = document.createElement("div"));
+    b.className = "mantis-bubble" + (opts.tone === "error" ? " mantis-error" : opts.tone === "thinking" ? " mantis-thinking" : "");
+    b.setAttribute("role", "status");
+    const who = document.createElement("div");
+    who.className = "mantis-who";
+    who.appendChild(document.createElement("i"));
+    who.appendChild(document.createTextNode(label.split(" \u00b7 ")[0] || NAME));   // "Mantis", or whoever is driving
+    b.appendChild(who);
+    const x = document.createElement("span");
+    x.className = "mantis-x";
+    x.textContent = "\u00d7";
+    x.title = "Close";
+    x.addEventListener("click", (e) => { e.stopPropagation(); killBubble(); });
+    b.appendChild(x);
+    if (text) b.appendChild(document.createTextNode(text));
+    let length = text.length;
+    saying = text;
+    extra.slice(0, 6).forEach((l) => {
+      const line = document.createElement("span");
+      line.className = "mantis-line" + (l.tone === "refused" || l.tone === "error" || l.tone === "note" ? " mantis-" + l.tone : "");
+      line.textContent = String(l.text).slice(0, 240);
+      length += line.textContent.length;
+      saying += (saying ? "\n" : "") + line.textContent;
+      b.appendChild(line);
+    });
+    layer.appendChild(b);
+    tighten(b);
+    seatBubble(b);
+    /* the input above the resting cursor grows as its list fills: keep the bubble clear of it */
+    if (docked && window.ResizeObserver) {
+      const avoid = document.querySelectorAll("[data-mantis-avoid]");
+      if (avoid.length) {
+        bubbleWatch = new ResizeObserver(() => { if (bubble === b && docked && !anim) seatBubble(b); });
+        avoid.forEach((el) => bubbleWatch.observe(el));
+      }
+    }
     requestAnimationFrame(() => { if (bubble === b) b.classList.add("mantis-on"); });
     setTimeout(() => { if (bubble === b) b.classList.add("mantis-on"); }, 60);   // no animation frames in a hidden tab
     wake();
@@ -485,7 +520,7 @@
   function settle() {
     document.documentElement.style.setProperty("--mantis-kb", keyboard() + "px");
     if (cursor && docked && !anim) place();
-    else orientFlag();
+    else { lift(); orientFlag(); }
   }
   window.addEventListener("resize", settle);
   if (window.visualViewport) {

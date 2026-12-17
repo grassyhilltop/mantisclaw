@@ -1,0 +1,233 @@
+{
+ "version": 1,
+ "page": "fast-eyes",
+ "actions": [
+  {
+   "name": "start_camera",
+   "description": "Turn the webcam on and start the live view.",
+   "group": "camera",
+   "params": {
+    "where": {
+     "type": "enum",
+     "values": [
+      "live_view",
+      "robot_view"
+     ],
+     "optional": true,
+     "description": "live_view unless the robot arm is wanted"
+    }
+   }
+  },
+  {
+   "name": "pause_or_resume",
+   "description": "Pause the models or start them again. The camera stays on.",
+   "group": "camera",
+   "params": {
+    "to": {
+     "type": "enum",
+     "values": [
+      "pause",
+      "resume"
+     ],
+     "optional": true,
+     "description": "leave out to switch between the two"
+    }
+   }
+  },
+  {
+   "name": "stop_camera",
+   "description": "Turn the camera off.",
+   "group": "camera",
+   "params": {}
+  },
+  {
+   "name": "set_objects",
+   "description": "Object boxes (cups, chairs, phones and so on) on or off.",
+   "group": "detect",
+   "params": {
+    "on": {
+     "type": "boolean"
+    }
+   }
+  },
+  {
+   "name": "set_depth",
+   "description": "Depth on or off: the room as 3D points, people at their real distance.",
+   "group": "detect",
+   "params": {
+    "on": {
+     "type": "boolean"
+    }
+   }
+  },
+  {
+   "name": "set_hands",
+   "description": "Hand and finger tracking on or off.",
+   "group": "detect",
+   "params": {
+    "on": {
+     "type": "boolean"
+    }
+   }
+  },
+  {
+   "name": "set_mirror",
+   "description": "Show the webcam picture as a mirror, or as the camera sees it.",
+   "group": "detect",
+   "params": {
+    "on": {
+     "type": "boolean"
+    }
+   }
+  },
+  {
+   "name": "set_text_reading",
+   "description": "Reading text in the picture (signs, labels) on or off.",
+   "group": "detect",
+   "params": {
+    "on": {
+     "type": "boolean"
+    }
+   }
+  },
+  {
+   "name": "set_confidence",
+   "description": "How sure a detection must be to show. Higher shows fewer boxes.",
+   "group": "detect",
+   "params": {
+    "value": {
+     "type": "number",
+     "min": 0.05,
+     "max": 0.95,
+     "description": "0.05 to 0.95; the page starts at 0.6"
+    }
+   }
+  },
+  {
+   "name": "find_things",
+   "description": "Look only for the things you name, such as cup or red ball. Up to 4.",
+   "group": "find",
+   "params": {
+    "thing": {
+     "type": "string",
+     "description": "one thing in plain words, for example cup"
+    },
+    "thing2": {
+     "type": "string",
+     "optional": true,
+     "description": "another thing"
+    },
+    "thing3": {
+     "type": "string",
+     "optional": true,
+     "description": "another thing"
+    },
+    "thing4": {
+     "type": "string",
+     "optional": true,
+     "description": "another thing"
+    }
+   }
+  },
+  {
+   "name": "show_everything",
+   "description": "Stop looking for named things: detect all everyday objects again.",
+   "group": "find",
+   "params": {}
+  },
+  {
+   "name": "set_world_view",
+   "description": "The live 3D view of the scene, on or off.",
+   "group": "world",
+   "params": {
+    "on": {
+     "type": "boolean"
+    }
+   }
+  },
+  {
+   "name": "set_people_style",
+   "description": "How people are drawn in 3D: stick figures, depth skeleton or body mesh.",
+   "group": "world",
+   "params": {
+    "style": {
+     "type": "enum",
+     "values": [
+      "stick_figures",
+      "depth_skeleton",
+      "body_mesh"
+     ]
+    }
+   }
+  },
+  {
+   "name": "set_view",
+   "description": "Where the 3D view looks from: the camera, behind and above, or straight above.",
+   "group": "world",
+   "params": {
+    "view": {
+     "type": "enum",
+     "values": [
+      "from_camera",
+      "from_behind",
+      "from_above"
+     ]
+    }
+   }
+  },
+  {
+   "name": "set_labels",
+   "description": "Name labels in the 3D view: on hover, always, or off.",
+   "group": "world",
+   "params": {
+    "labels": {
+     "type": "enum",
+     "values": [
+      "on_hover",
+      "always",
+      "off"
+     ]
+    }
+   }
+  },
+  {
+   "name": "set_stop_zone",
+   "description": "Show or hide the stop zone box in the 3D view. Display only.",
+   "group": "world",
+   "params": {
+    "on": {
+     "type": "boolean"
+    }
+   }
+  },
+  {
+   "name": "arm_skill",
+   "description": "Make the simulated robot arm do one skill, such as pick_up a cup. Never the real arm.",
+   "group": "arm",
+   "params": {
+    "skill": {
+     "type": "enum",
+     "values": [
+      "pick_up",
+      "look_at",
+      "put_down",
+      "find",
+      "open_gripper",
+      "stop"
+     ]
+    },
+    "target": {
+     "type": "string",
+     "optional": true,
+     "description": "the thing to act on, in plain words, for example cup; needed for pick_up, look_at, find"
+    }
+   }
+  },
+  {
+   "name": "arm_stop",
+   "description": "Stop the robot arm now.",
+   "group": "arm",
+   "params": {}
+  }
+ ]
+}

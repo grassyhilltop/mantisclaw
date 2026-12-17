@@ -22,9 +22,10 @@ print("page online with", len(manifest["actions"]), "actions", flush=True)
 after, end = 0, time.time() + secs
 while time.time() < end:
     try:
+        call("/mantis/page", {"manifest": manifest, "state": state})        # also after a server restart
         evs = call("/mantis/events?after=%d" % after)["events"]
     except Exception as e:
-        print("poll failed:", type(e).__name__, flush=True); time.sleep(3); continue
+        print("poll failed:", type(e).__name__, flush=True); time.sleep(3); after = 0; continue
     for e in evs:
         after = max(after, e["id"])
         if e["kind"] == "do":

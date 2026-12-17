@@ -1,6 +1,6 @@
 """Write colab/mantisclaw_colab.ipynb: a MantisClaw agent server on a Colab GPU, from an empty VM, timed step by step.
 
-Usage: python3 colab/make_notebook.py [--model TAG] [--idle-min N] [--cap-min N] [--out PATH]
+Usage: python3 colab/make_notebook.py [--model TAG] [--idle-min N] [--cap-min N] [--ref BRANCH] [--no-artifacts] [--out PATH]
 The options exist to write a test copy; the committed notebook uses the defaults (free T4).
 """
 from __future__ import annotations
@@ -11,10 +11,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ap = argparse.ArgumentParser()
-ap.add_argument("--model", default="nemotron-3.5-bolt:e4b")
+ap.add_argument("--model", default="nemotron-3.5-bolt:e2b")
+ap.add_argument("--vision-model", default="nemotron-3.5-bolt:e4b")
 ap.add_argument("--idle-min", type=int, default=30)
 ap.add_argument("--cap-min", type=int, default=180)
 ap.add_argument("--ref", default="main")
+ap.add_argument("--no-artifacts", action="store_true")
 ap.add_argument("--out", default=str(ROOT / "colab" / "mantisclaw_colab.ipynb"))
 A = ap.parse_args()
 
@@ -29,19 +31,29 @@ def code(s):
 
 CELLS = [
     md("""
-# MantisClaw on a Colab GPU: an agent for your camera page in a few minutes
+# MantisClaw on a Colab GPU: an agent for your camera page in about two minutes
 
 Run this notebook top to bottom (**Runtime > Run all**). It turns an empty Colab GPU into a MantisClaw agent server and
 prints a link back to the MantisClaw page. The free **T4** GPU is enough.
 
 | Step | What happens |
 |---|---|
-| 1 | settings, a hard time limit on the VM, GPU check |
+| 1 | settings, a hard time limit on the VM, GPU check; the tunnel and two prebuilt files start downloading in the background |
 | 2 | fetch MantisClaw and build its guard (a small C++ program that checks every action the model proposes) |
-| 3 | install Ollama with NVIDIA speed settings and download **NVIDIA Nemotron 3.5 Bolt** |
-| 4 | start the MantisClaw server and a private-by-token tunnel; **the link to click appears here** |
-| 5 | add the GPU detector (YOLO on TensorRT) while you already use the agent |
+| 3 | install Ollama and download **NVIDIA Nemotron 3.5 Bolt E2B**, the fast model that turns your words into page actions |
+| 4 | start the MantisClaw server behind a private-by-token tunnel; **the link to click appears here** |
+| 5 | while you already use the agent: add the vision model (**Bolt E4B**, for "what do you see?") and the GPU detector (YOLO26 on TensorRT) |
 | 6 | a self-test, then keep serving; the VM releases itself when idle |
+
+Measured on a Colab T4 (17 December 2026, `results/colab_t4/` in the repository): one spoken command takes about
+0.3 s with Bolt E2B (70 to 90 tokens a second); Bolt E4B answers at 48 tokens a second with NVIDIA's DFlash drafter off
+and 28 with it on, so this notebook turns it off on this GPU; YOLO26n runs at 2.7 ms a frame on TensorRT FP16 against
+11.7 ms on PyTorch.
+
+**Why it starts fast.** The first time a model runs on a fresh GPU, the NVIDIA driver compiles its CUDA kernels, which
+took about two minutes on a T4, and TensorRT spends about five minutes building the detector's engine. Both results
+depend only on the GPU model and the software versions, so this notebook downloads them ready-made (made on a Colab T4,
+checked by SHA-256) when the VM matches, and builds them itself when it does not.
 
 **What the agent can do.** Only what the page offers: each control on the page is one action, and the guard refuses
 anything else (a link, a download, a shell command, an action the page does not list, a value out of range). The model
@@ -53,30 +65,75 @@ NemoClaw sandbox in front of this server from a machine that runs Docker.
 """),
     md("## 1. Settings, the time limit, the GPU"),
     code(f'''
-MODEL = "{A.model}"      # NVIDIA Nemotron 3.5 Bolt E4B: text and images, 7.9 GB, with NVIDIA's DFlash drafter.
-                                     # "nemotron-3.5-bolt:e2b" is smaller and text-only; "nemotron-3.5-bolt" (74B) needs 24 GB.
+MODEL = "{A.model}"       # turns words into page actions. Bolt E2B: text only, 4 GB, the fastest on a T4.
+VISION_MODEL = "{A.vision_model}"  # answers questions about the camera picture (step 5). "none" to skip.
+DRAFT = 0                            # NVIDIA's DFlash drafter for Bolt E4B: off is faster on a T4 (48 against 28 tokens a second)
 DETECTOR = "yolo26n.pt"              # the detector for step 5 ("none" to skip it)
+PREBUILT = {not A.no_artifacts}                      # use the ready-made CUDA kernel cache and TensorRT engine when this VM matches
 CAP_MIN = {A.cap_min}                        # the VM releases itself this many minutes from now, whatever happens
 IDLE_MIN = {A.idle_min}                        # ... or after this many minutes without a request from your page
 CTX = 8192                           # context window: the agent's prompts are small, and a small window is faster to set up
-FAST_LOAD = True                     # keep the downloaded model in RAM so loading it does not wait on Colab's slow disk
 REF = "{A.ref}"
+ART = "https://raw.githubusercontent.com/grassyhilltop/mantisclaw/artifacts/t4"
 
-import json, os, subprocess, time
-T0 = time.time(); STEPS = {{}}
+import hashlib, json, os, re, subprocess, threading, time, urllib.request
+T0 = time.time(); STEPS = {{}}; BG = {{}}
 os.environ.update(MODEL=MODEL, CTX=str(CTX), REF=REF)
 def done(step, t):
     STEPS[step] = round(time.time() - t, 1); print(f"{{step}}: {{STEPS[step]}} s   (since start: {{time.time() - T0:.0f}} s)")
+def sh(cmd, **kw):
+    return subprocess.run(cmd, shell=True, capture_output=True, text=True, **kw)
 if not os.path.exists("/content/.cap_armed"):
     subprocess.Popen(["bash", "-c", f"sleep {{CAP_MIN * 60}}; python3 -c 'from google.colab import runtime; runtime.unassign()'"],
                      start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     open("/content/.cap_armed", "w").write(str(time.time()))
 print(f"time limit armed: this VM releases itself in {{CAP_MIN}} minutes")
-gpu = subprocess.run("nvidia-smi --query-gpu=name,memory.total --format=csv,noheader", shell=True, capture_output=True, text=True).stdout.strip()
+gpu = sh("nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader").stdout.strip()
 print("GPU:", gpu or "none")
 mib = int(gpu.split(",")[1].split()[0]) if gpu else 0
 need = 22900 if MODEL in ("nemotron-3.5-bolt", "nemotron-3.5-bolt:latest") else 9000 if "e4b" in MODEL else 4500
-print("PASS" if mib >= need else f"FAIL: {{MODEL}} needs about {{need}} MiB of GPU memory and this runtime has {{mib}}. Runtime > Change runtime type > T4 GPU.")
+if VISION_MODEL != "none": need = max(need, 11000)
+
+ZSTD = threading.Event()
+def tools():       # in the background: zstd, which both Ollama's installer and the kernel cache need (one apt run, not two at once)
+    if sh("command -v zstd").returncode != 0:
+        sh("apt-get -o DPkg::Lock::Timeout=180 update -qq; apt-get -o DPkg::Lock::Timeout=180 install -y -qq zstd")
+    ZSTD.set()
+
+def tunnel():      # in the background: a Cloudflare quick tunnel to the port the server will listen on
+    if not os.path.exists("/usr/local/bin/cloudflared"):
+        sh("curl -fsSL -o /usr/local/bin/cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 && chmod +x /usr/local/bin/cloudflared")
+    if sh("pgrep -x cloudflared").returncode != 0:
+        open("/content/cloudflared.log", "w").close()
+        subprocess.Popen(["cloudflared", "tunnel", "--no-autoupdate", "--url", "http://127.0.0.1:8765"], start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=open("/content/cloudflared.log", "ab"), stderr=subprocess.STDOUT)
+
+def prebuilt():    # in the background: the ready-made kernel cache and detector engine, only if made for this GPU and driver
+    BG["art"] = None
+    try:
+        man = json.load(urllib.request.urlopen(ART + "/manifest.json", timeout=30))
+        name, _, drv = [x.strip() for x in gpu.split(",")]
+        BG["man"] = man if (man["gpu"], man["driver"]) == (name, drv) else None
+        if man["gpu"] != name or man["driver"] != drv:
+            BG["art_note"] = f"made for {{man['gpu']}} with driver {{man['driver']}}; this VM differs, so it will build its own"; return
+        os.makedirs("/content/art", exist_ok=True)
+        for fname, meta in man["files"].items():
+            data = b"".join(urllib.request.urlopen(f"{{ART}}/{{p}}", timeout=300).read() for p in meta["parts"])
+            if hashlib.sha256(data).hexdigest() != meta["sha256"]:
+                BG["art_note"] = f"{{fname}} did not match its checksum; ignoring the prebuilt files"; return
+            open("/content/art/" + fname, "wb").write(data)
+        if not os.path.isdir(os.path.expanduser("~/.nv/ComputeCache")):
+            os.makedirs(os.path.expanduser("~/.nv"), exist_ok=True)
+            ZSTD.wait(timeout=240)
+            if sh("zstd -dc /content/art/nv_computecache.tar.zst | tar -C ~/.nv -xf -").returncode != 0:
+                BG["art_note"] = "the kernel cache could not be unpacked; this VM will compile its own"; return
+        BG["art"] = man
+    except Exception as e:
+        BG["art_note"] = f"not available ({{type(e).__name__}}); this VM will build its own"
+
+threads = [threading.Thread(target=tunnel, daemon=True)] + ([threading.Thread(target=prebuilt, daemon=True)] if PREBUILT and gpu else [])
+for th in threads + [threading.Thread(target=tools, daemon=True)]: th.start()
+print("PASS" if mib >= need else f"FAIL: these models need about {{need}} MiB of GPU memory and this runtime has {{mib}}. Runtime > Change runtime type > T4 GPU.")
 '''),
     md("## 2. MantisClaw and its guard"),
     code(r'''
@@ -92,45 +149,40 @@ print("PASS" if r.returncode == 0 else "FAIL")
     md("""
 ## 3. Ollama and the model
 
-Ollama serves the model with llama.cpp's CUDA backend. The settings below are the ones that matter on an NVIDIA GPU:
-every layer on the GPU, flash attention on, an 8-bit key/value cache, one request at a time, the model kept loaded, and
-a context no larger than the job needs. The E4B model also brings NVIDIA's DFlash drafter (speculative decoding), which
-Ollama uses automatically.
+Ollama serves the model with llama.cpp's CUDA backend, every layer on the GPU. What makes a turn fast here, each
+measured on a T4 (`results/colab_t4/bench/` in the repository): the model's "thinking" switched off (0.3 s a command
+instead of 3.8 s), a small fast model for control, a context no larger than the job needs, the model kept loaded, and
+the CUDA kernels already compiled (a first load of a few seconds instead of about 150 s).
 """),
     code(r'''
 t = time.time()
-subprocess.run("command -v zstd > /dev/null || { apt-get update -qq > /dev/null 2>&1; apt-get install -y -qq zstd > /dev/null 2>&1; }; "
-               "command -v ollama > /dev/null || { curl -fsSL https://ollama.com/install.sh | sh > /content/ollama_install.log 2>&1; }", shell=True, check=True)
-models_dir = None
-if FAST_LOAD:   # Colab's disk reads at about 40 MB/s, so a 7.9 GB model takes minutes to load from it; RAM does not have that limit
-    size_gb = 26 if MODEL in ("nemotron-3.5-bolt", "nemotron-3.5-bolt:latest") else 8.2 if "e4b" in MODEL else 4.4
-    avail_gb = int([l for l in open("/proc/meminfo") if l.startswith("MemAvailable")][0].split()[1]) / 1e6
-    if avail_gb >= size_gb + 3:
-        subprocess.run(f"mount -o remount,size={int(size_gb + 1.5)}G /dev/shm", shell=True, capture_output=True)
-        st = os.statvfs("/dev/shm")
-        if st.f_bavail * st.f_frsize / 1e9 >= size_gb + 0.3:
-            models_dir = "/dev/shm/ollama"; os.makedirs(models_dir, exist_ok=True)
-    print("model files in RAM:", bool(models_dir), f"(RAM available {avail_gb:.1f} GB, model about {size_gb} GB)")
-if subprocess.run("curl -sf http://127.0.0.1:11434/api/version", shell=True, capture_output=True).returncode != 0:
-    if models_dir: os.environ["OLLAMA_MODELS"] = models_dir
-    env = dict(os.environ, OLLAMA_HOST="127.0.0.1:11434", OLLAMA_KEEP_ALIVE="-1", OLLAMA_NUM_PARALLEL="1", OLLAMA_MAX_LOADED_MODELS="1",
-               OLLAMA_FLASH_ATTENTION="1", OLLAMA_KV_CACHE_TYPE="q8_0", OLLAMA_CONTEXT_LENGTH=str(CTX), GGML_CUDA_GRAPH_OPT="1")
+for _ in range(40):            # the prebuilt files say which Ollama version they were made with; wait a moment for that
+    if "man" in BG or "art_note" in BG or len(threads) < 2: break
+    time.sleep(0.25)
+OLLAMA_VERSION = (BG.get("man") or {}).get("ollama", "")      # empty: the current release
+ZSTD.wait(timeout=240)
+assert sh("command -v zstd").returncode == 0, "zstd could not be installed (apt): run this cell again"
+if sh("command -v ollama").returncode != 0:
+    subprocess.run("curl -fsSL https://ollama.com/install.sh | " + (f"OLLAMA_VERSION={OLLAMA_VERSION} " if OLLAMA_VERSION else "") + "sh > /content/ollama_install.log 2>&1", shell=True, check=True)
+if sh("curl -sf http://127.0.0.1:11434/api/version").returncode != 0:
+    env = dict(os.environ, OLLAMA_HOST="127.0.0.1:11434", OLLAMA_KEEP_ALIVE="-1", OLLAMA_NUM_PARALLEL="1", OLLAMA_MAX_LOADED_MODELS="2",
+               OLLAMA_FLASH_ATTENTION="1", OLLAMA_CONTEXT_LENGTH=str(CTX))
     subprocess.Popen(["ollama", "serve"], env=env, start_new_session=True, stdin=subprocess.DEVNULL,
                      stdout=open("/content/ollama_serve.log", "ab"), stderr=subprocess.STDOUT)
     for _ in range(30):
-        if subprocess.run("curl -sf http://127.0.0.1:11434/api/version", shell=True, capture_output=True).returncode == 0: break
+        if sh("curl -sf http://127.0.0.1:11434/api/version").returncode == 0: break
         time.sleep(1)
 done("install and start Ollama", t)
 t = time.time()
 subprocess.run(["ollama", "pull", MODEL], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 done("download the model", t)
+for th in threads[1:]: th.join(timeout=240)      # the kernel cache must be in place before the first load
+print("prebuilt CUDA kernel cache:", "in place" if BG.get("art") else BG.get("art_note", "not used"))
 t = time.time()
-import urllib.request
 body = {"model": MODEL, "stream": False, "think": False, "keep_alive": -1, "options": {"num_ctx": CTX, "num_predict": 8}, "messages": [{"role": "user", "content": "Say OK."}]}
 r = json.load(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:11434/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"}), timeout=900))
 done("load the model onto the GPU", t)
-ps = subprocess.run("ollama ps", shell=True, capture_output=True, text=True).stdout; print(ps)
-print(subprocess.run("free -m | sed -n 2p; df -h /dev/shm | tail -1; nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader", shell=True, capture_output=True, text=True).stdout)
+ps = sh("ollama ps").stdout; print(ps)
 print("PASS" if "100% GPU" in ps else "FAIL: the model is not fully on the GPU")
 '''),
     md("""
@@ -141,34 +193,30 @@ the token (after the `#`, which browsers do not send to web servers): treat it l
 output before sharing the notebook.
 """),
     code(r'''
-import re, secrets
+import secrets
 t = time.time()
 tok_path = "/content/mantis_token"
 if not os.path.exists(tok_path):
     fd = os.open(tok_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600); os.write(fd, secrets.token_urlsafe(36).encode()); os.close(fd)
 TOKEN = open(tok_path).read().strip()
 
-def start_server(detector):
-    subprocess.run("pkill -f mantis_server.py", shell=True); time.sleep(1)
+def start_server(detector, vision="", engine="", tensorrt_pip=""):
+    sh("pkill -f mantis_server.py"); time.sleep(1)
+    extra = (["--vision-model", vision] if vision else []) + (["--engine", engine] if engine else []) + (["--tensorrt-pip", tensorrt_pip] if tensorrt_pip else [])
     subprocess.Popen(["python3", "server/mantis_server.py", "--token-file", tok_path, "--listen", "127.0.0.1:8765", "--model", MODEL,
-                      "--num-ctx", str(CTX), "--detector", detector], cwd="/content/mantisclaw", start_new_session=True,
+                      "--num-ctx", str(CTX), "--draft", str(DRAFT), "--detector", detector] + extra,
+                     cwd="/content/mantisclaw", start_new_session=True,
                      stdin=subprocess.DEVNULL, stdout=open("/content/mantis_server.log", "ab"), stderr=subprocess.STDOUT)
     for _ in range(40):
-        if subprocess.run("curl -sf http://127.0.0.1:8765/health", shell=True, capture_output=True).returncode == 0: return True
+        if sh("curl -sf http://127.0.0.1:8765/health").returncode == 0: return True
         time.sleep(0.5)
     return False
 
 assert start_server("none"), "the server did not start: see /content/mantis_server.log"
-if not os.path.exists("/usr/local/bin/cloudflared"):
-    subprocess.run("curl -fsSL -o /usr/local/bin/cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64"
-                   " && chmod +x /usr/local/bin/cloudflared", shell=True, check=True)
-if subprocess.run(["pgrep", "-x", "cloudflared"], capture_output=True).returncode != 0:
-    open("/content/cloudflared.log", "w").close()
-    subprocess.Popen(["cloudflared", "tunnel", "--no-autoupdate", "--url", "http://127.0.0.1:8765"], start_new_session=True,
-                     stdin=subprocess.DEVNULL, stdout=open("/content/cloudflared.log", "ab"), stderr=subprocess.STDOUT)
+threads[0].join(timeout=120)
 URL = None
-for _ in range(60):
-    m = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", open("/content/cloudflared.log").read())
+for _ in range(90):
+    m = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", open("/content/cloudflared.log").read()) if os.path.exists("/content/cloudflared.log") else None
     if m: URL = m.group(0); break
     time.sleep(1)
 assert URL, "no tunnel address: see /content/cloudflared.log"
@@ -186,32 +234,59 @@ print("PASS" if (a, b) == (401, 200) else "FAIL")
 TOTAL = time.time() - T0
 print(f"\n=== Time to agent: {TOTAL:.0f} s from the first cell ===")
 for k, v in STEPS.items(): print(f"  {v:7.1f} s  {k}")
-json.dump({"time_to_agent_s": round(TOTAL), "steps_s": STEPS, "gpu": gpu, "model": MODEL}, open("/content/mantis_timeline.json", "w"), indent=1)
+json.dump({"time_to_agent_s": round(TOTAL), "steps_s": STEPS, "gpu": gpu, "model": MODEL, "prebuilt": bool(BG.get("art"))}, open("/content/mantis_timeline.json", "w"), indent=1)
 print(f"\nOpen this link to connect the MantisClaw page to this GPU:\n\n  https://grassyhilltop.github.io/mantisclaw/#u={URL}&k={TOKEN}\n")
 print(f"Or paste on the page:  address {URL}   token {TOKEN}")
 '''),
     md("""
-## 5. Add the GPU detector (optional)
+## 5. Add the vision model and the GPU detector (optional)
 
-Installs Ultralytics and restarts the server with a YOLO detector. The first start builds a TensorRT FP16 engine for
-this GPU (a minute or two); the page's "Detect on the GPU server" switch works once it reports ready. The agent keeps
-working meanwhile (the restart takes a second).
+Run this while you already use the agent. It downloads **Bolt E4B** for questions about the camera picture and makes
+a copy of it named `bolt-e4b-fast` with the drafter off and a 64k context (the size a NemoClaw sandbox agent needs),
+installs Ultralytics, and restarts the server (a second or two) with a YOLO detector. The detector answers on PyTorch
+within about a minute and moves itself to TensorRT FP16 in the background (about four times faster per frame): with
+the prebuilt engine that takes as long as installing TensorRT, a few minutes; without it, about five minutes more to
+build the engine for this GPU. The page shows which one is answering.
 """),
     code(r'''
+vision_tag = ""
+if VISION_MODEL != "none":
+    t = time.time()
+    subprocess.run(["ollama", "pull", VISION_MODEL], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    open("/content/Modelfile.vision", "w").write(f"FROM {VISION_MODEL}\nPARAMETER draft_num_predict {DRAFT}\nPARAMETER num_ctx 65536\n")
+    subprocess.run("ollama create bolt-e4b-fast -f /content/Modelfile.vision", shell=True, check=True, capture_output=True)
+    vision_tag = "bolt-e4b-fast"
+    done("download the vision model", t)
+engine = trt_pip = ""
 if DETECTOR != "none":
     t = time.time()
-    subprocess.run("python3 -c 'import ultralytics' 2> /dev/null || pip -q install ultralytics > /content/pip_ultralytics.log 2>&1", shell=True)
+    pins = (BG.get("art") or {}).get("pip", {})    # the versions the prebuilt engine was made with; empty means "whatever is current"
+    sh("python3 -c 'import ultralytics' 2> /dev/null || pip -q install ultralytics" + ("==" + pins["ultralytics"] if pins.get("ultralytics") else "") + " > /content/pip_ultralytics.log 2>&1")
+    if pins.get("tensorrt") and os.path.exists("/content/art/" + DETECTOR.replace(".pt", ".engine")):
+        engine, trt_pip = "/content/art/" + DETECTOR.replace(".pt", ".engine"), pins["tensorrt"]
     done("install Ultralytics", t)
+    print("TensorRT engine:", "prebuilt, loads once TensorRT is installed" if engine else "will be built on this GPU in the background")
+t = time.time()
+assert start_server(DETECTOR, vision_tag, engine, trt_pip)
+if vision_tag:   # load it now so the first "what do you see?" does not wait
+    body = {"model": vision_tag, "stream": False, "think": False, "keep_alive": -1, "options": {"num_predict": 8}, "messages": [{"role": "user", "content": "Say OK."}]}
+    json.load(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:11434/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"}), timeout=1200))
+    done("load the vision model onto the GPU", t)
+    t = time.time()   # Ollama may have set the control model aside to make room while loading; bring it back now, not on your first command
+    body = {"model": MODEL, "stream": False, "think": False, "keep_alive": -1, "options": {"num_ctx": CTX, "num_predict": 4}, "messages": [{"role": "user", "content": "Say OK."}]}
+    json.load(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:11434/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"}), timeout=900))
+    done("control model back in place", t)
+info = {}
+if DETECTOR != "none":
     t = time.time()
-    assert start_server(DETECTOR)
-    info = {}
-    for _ in range(120):
+    for _ in range(200):
         info = json.load(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8765/mantis/info", headers={"Authorization": "Bearer " + TOKEN}), timeout=20))
         if (info.get("detector") or {}).get("state") in ("ready", "failed"): break
         time.sleep(3)
-    done("build the detector for this GPU", t)
-    print(info.get("detector"))
-    print("PASS" if (info.get("detector") or {}).get("state") == "ready" else "FAIL: see /content/mantis_server.log")
+    done("detector answering", t)
+    print(info.get("detector"), "\n(the keep-serving cell below reports when TensorRT takes over)")
+print(sh("ollama ps; nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader; free -m | sed -n 2p").stdout)
+print("PASS" if DETECTOR == "none" or (info.get("detector") or {}).get("state") == "ready" else "FAIL: see /content/mantis_server.log")
 '''),
     md("## 6. Self-test, then keep serving\n\nEight spoken-style commands through the server: the right action must come back, and out-of-scope requests must produce no action."),
     code(r'''
@@ -233,9 +308,9 @@ while True:
     idle = (time.time() - last) / 60
     if time.time() - shown >= 300:
         try:
-            s = json.load(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8765/mantis/info", headers={"Authorization": "Bearer " + TOKEN}), timeout=20))["stats"]
+            s = json.load(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8765/mantis/info", headers={"Authorization": "Bearer " + TOKEN}), timeout=20))
         except Exception: s = {}
-        print(f"{time.strftime('%H:%M:%S')} UTC  up {int((time.time() - T0) / 60)} min  requests {s}  idle {idle:.0f} min", flush=True); shown = time.time()
+        print(f"{time.strftime('%H:%M:%S')} UTC  up {int((time.time() - T0) / 60)} min  requests {s.get('stats', {})}  detector {(s.get('detector') or {}).get('backend')}  idle {idle:.0f} min", flush=True); shown = time.time()
     if idle >= IDLE_MIN:
         print(f"no request for {IDLE_MIN} minutes: releasing the VM"); break
     time.sleep(30)
@@ -251,10 +326,15 @@ way to act is the page's actions:
 ```bash
 export NEMOCLAW_DISABLE_TELEMETRY=1 COMPATIBLE_API_KEY='<token>' MANTIS_TOKEN='<token>'
 git clone https://github.com/grassyhilltop/mantisclaw && cd mantisclaw
-ENDPOINT_URL=<address>/v1 MODEL=<model tag> SANDBOX=mantis TIER=restricted nemoclaw/setup_container.sh
-nemoclaw mantis mcp add mantis --url <address>/mcp --env MANTIS_TOKEN
-nemoclaw mantis agent --agent main -m "Use the mantis tools: list the actions, then turn the depth map off."
+ENDPOINT_URL=<address>/v1 MODEL=bolt-e4b-fast SANDBOX=mantis TIER=restricted nemoclaw/setup_container.sh
+nemoclaw mantis mcp add mantis --url <address>/mcp --env MANTIS_TOKEN        # add --deny-tool <action> to forbid single actions
+nemoclaw mantis agent --agent main -m "Using the mantis tools, turn the depth map off and set the confidence to 0.8."
 ```
+
+Open the MantisClaw page and connect it to this server first: the sandbox learns the page's actions when the MCP server
+is added (`nemoclaw mantis mcp restart mantis` refreshes them). Measured with the sandbox in a cloud container and
+Bolt E4B on a T4: about 60 s for a two-action request, against 0.3 s for the direct controller, because OpenClaw sends
+a 25,000-token prompt and takes several model turns.
 
 `nemoclaw/README.md` in the repository has what was measured with this layout and its limits.
 """),

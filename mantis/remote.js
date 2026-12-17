@@ -8,7 +8,8 @@
    goes to the server as a JPEG about 640 pixels wide: the next is sent when the answer to the last has come back, and
    none while the tab is hidden. The server's boxes are drawn on a canvas of this script's own, on top of the page's
    video: dashed, in one colour, labelled "GPU", so they can be told from the page's own boxes at a glance. The three
-   numbers (frames a second, round trip, the server's inference time) show beside the page's own timings. */
+   numbers (frames a second, round trip, the server's inference time) show beside the page's own timings. While the
+   server's detector is still loading (it answers 503) the tag says so and the frame is offered again every 2.5 s. */
 (function () {
   'use strict';
   const Mantis = window.Mantis = window.Mantis || {};
@@ -20,7 +21,8 @@
   const BONES = [[5, 7], [7, 9], [6, 8], [8, 10], [5, 6], [5, 11], [6, 12], [11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [0, 1], [0, 2], [1, 3], [2, 4]];
 
   const NO_DETECTOR = 'This server has no detector. Start it with --detector yolo26n.pt';
-  let on = false, gen = 0, fails = 0, note = '';
+  const LOADING = 'The detector is still loading on the server. Waiting for it.', RETRY_MS = 2500;
+  let on = false, gen = 0, fails = 0, note = '', loading = false;
   let sent = 0, got = 0, model = '', backend = '', last = null;
   const trips = [], infers = [], servers = [], encodes = [], stamps = [];
   const med = a => { if (!a.length) return null; const s = a.slice().sort((x, y) => x - y); return s[s.length >> 1]; };
@@ -31,7 +33,7 @@
     const seen = {};
     if (on && last && performance.now() - last.at < STALE_MS) for (const d of last.detections) seen[d.label] = (seen[d.label] || 0) + 1;
     return { on, fps: r1(on ? rate() : null), round_trip_ms: r1(med(trips)), infer_ms: r1(med(infers)), sent, model, backend,
-             received: got, server_ms: r1(med(servers)), encode_ms: r1(med(encodes)), seen, note };
+             received: got, server_ms: r1(med(servers)), encode_ms: r1(med(encodes)), seen, note, loading: on && loading };
   }
 
   /* ---- frames out ---- */
@@ -52,6 +54,7 @@
       const t0 = performance.now();
       let blob = null;
       try { blob = await jpeg(v); } catch (e) { blob = null; }           // a frame the browser will not let the page read
+      if (!on || g !== gen) return;                                      // switched off while the frame was being packed: it is not sent
       if (!blob) { await sleep(250); continue; }
       const t1 = performance.now();
       try {
@@ -60,7 +63,7 @@
         const r = await link.detect(blob, isFinite(conf) ? conf : 0.25);
         if (!on || g !== gen) return;
         const t2 = performance.now();
-        fails = 0; got++;
+        fails = 0; got++; loading = false;
         if (note) { note = ''; ui(); }
         push(encodes, t1 - t0); push(trips, t2 - t1); push(infers, r.ms && r.ms.infer); push(servers, r.ms && r.ms.server);
         stamps.push(t2); if (stamps.length > KEEP) stamps.shift();
@@ -71,7 +74,8 @@
         if (wait > 0) await sleep(wait);
       } catch (e) {
         if (!on || g !== gen) return;
-        if (e && e.status === 503) { note = 'The detector is still loading on the server. Waiting for it.'; ui(); await sleep(2500); continue; }
+        // the server answers 503 while its detector downloads or builds its engine: say so, and ask again in a few seconds
+        if (e && e.status === 503) { loading = true; fails = 0; note = LOADING; ui(); draw(); await sleep(RETRY_MS); continue; }
         if (e && e.code === 'server') { stop(e.message); return; }      // no detector there, or it failed: said once, not retried
         if (e && (e.code === 'not_connected' || e.code === 'token')) { stop(e.message); return; }
         if (++fails >= MAX_FAILS) { stop('The GPU server stopped answering, so detection there is off.'); return; }
@@ -87,15 +91,15 @@
       if (!link || !link.status.connected) { note = 'Connect the agent first.'; ui(); return false; }
       const info = link.status.info || {};
       if (!info.detector || info.detector.state === 'failed') { note = NO_DETECTOR; ui(); return false; }
-      on = true; fails = 0; note = ''; sent = 0; got = 0; last = null;
+      on = true; fails = 0; note = ''; sent = 0; got = 0; last = null; loading = false;
       for (const a of [trips, infers, servers, encodes, stamps]) a.length = 0;
       const g = ++gen; layout(); loop(g);
-    } else { on = false; gen++; last = null; clear(); }
+    } else { on = false; gen++; last = null; loading = false; clear(); }
     ui(); readout();
     if (Mantis.link && Mantis.link.refresh) Mantis.link.refresh();
     return on;
   }
-  function stop(why) { note = why || ''; on = false; gen++; last = null; clear(); ui(); readout(); if (Mantis.link && Mantis.link.refresh) Mantis.link.refresh(); }
+  function stop(why) { note = why || ''; on = false; gen++; last = null; loading = false; clear(); ui(); readout(); if (Mantis.link && Mantis.link.refresh) Mantis.link.refresh(); }
 
   /* ---- boxes in: a canvas of our own over the page's video ---- */
   const CSS = `
@@ -164,7 +168,8 @@
       c.fillStyle = COLOR; c.fillRect(lx, ly, tw, th); c.fillStyle = INK; c.fillText(text, lx + 5 * k, ly + th / 2 + k * 0.5);
     }
     const s = stats();
-    tag.textContent = `GPU server${s.fps != null ? ` · ${s.fps.toFixed(1)} fps` : ''}${s.round_trip_ms != null ? ` · ${Math.round(s.round_trip_ms)} ms round trip` : ''}${fresh ? '' : ' · waiting'}`;
+    tag.textContent = loading ? 'GPU server · its detector is still loading'
+      : `GPU server${s.fps != null ? ` · ${s.fps.toFixed(1)} fps` : ''}${s.round_trip_ms != null ? ` · ${Math.round(s.round_trip_ms)} ms round trip` : ''}${fresh ? '' : ' · waiting'}`;
   }
 
   /* ---- the switch in the agent panel, and the numbers beside the page's own ---- */

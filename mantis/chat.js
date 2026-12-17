@@ -1,10 +1,14 @@
 /* MantisClaw: the input at the cursor.
 
    Tap the resting cursor and a small input opens right there: a text field, a microphone and a send button, with the
-   last few exchanges above it. It is deliberately lighter than a chat sidebar. Enter sends, Escape closes, and "/"
-   opens it from anywhere on the page when no field has the focus.
+   last few exchanges above it and a row of example requests to tap. It is deliberately lighter than a chat sidebar.
+   Enter sends, Escape closes, and "/" opens it from anywhere on the page when no field has the focus. Its header shows
+   how fast the last answer came: the model, tokens per second, the time on the server and the round trip.
 
      Mantis.chat.open()  /  Mantis.chat.close()  /  Mantis.chat.toggle()  /  Mantis.chat.isOpen
+
+   With no server connected it offers two ways on: connect one, or practice mode (a keyword matcher in the page, no
+   language model; agent.js), which is labelled as that for as long as it is on.
 
    The microphone uses the browser's own speech recognition (the Web Speech API); the button is hidden where the
    browser has none. Replies can be read aloud (speechSynthesis) behind the speaker button, which starts off.
@@ -18,6 +22,7 @@
   const canSpeak = "speechSynthesis" in window && typeof window.SpeechSynthesisUtterance === "function";
   const KEEP = 3;                       // exchanges kept in view above the input
   const SPEAK_KEY = "mantis.speak";
+  const NEED = "Mantis needs an agent server to act.";
   const ICON = 'viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" ' +
                'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
   const MIC = "<svg " + ICON + '><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
@@ -25,10 +30,11 @@
                   '<path class="mantis-slash" d="M3 3l18 18"/></svg>';
   const SEND = "<svg " + ICON + '><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
 
-  let panel = null, logEl, needEl, needBtn, form, input, micBtn, speakBtn, hintEl;
+  let panel = null, speedEl, logEl, needEl, needText, needBtn, practiceBtn, chipsEl, form, input, micBtn, speakBtn, hintEl;
   let isOpen = false, wired = false, linkWired = false, rec = null, listening = false, speakOn = false;
-  let hintTimer = 0, pollTimer = 0, nudgeTimer = 0;
-  const shown = [];                     // the last few turns, as the agent reports them: {id, text, entries, running}
+  let hintTimer = 0, pollTimer = 0, nudgeTimer = 0, chipKey = null, speedKey = null, reopen = false, aside = false;
+  const shown = [];                     // the last few turns, the agent's own objects: {id, text, entries, queued, running, ...}
+  const coarse = () => !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
 
   const listeners = { open: [], close: [] };
   function emit(type) { listeners[type].slice().forEach((fn) => { try { fn(); } catch (e) { console.error(e); } }); }
@@ -62,15 +68,36 @@
     closeBtn.title = "Close (Esc)";
     closeBtn.addEventListener("click", () => close());
 
+    const head = make("div", "mantis-head");
+    const title = make("span", "mantis-title");
+    title.appendChild(document.createElement("i"));
+    title.appendChild(document.createTextNode("Mantis"));
+    speedEl = make("div", "mantis-head-speed");          // how fast the last answer came; filled by paintSpeed()
+    head.append(title, speedEl);
+
     logEl = make("ol", "mantis-log");
     logEl.setAttribute("aria-live", "polite");
 
     needEl = make("div", "mantis-need");
-    needEl.appendChild(make("span", "", "Mantis needs an agent server to act."));
+    needText = make("span", "", NEED);
     needBtn = make("button", "mantis-btn", "Connect");
     needBtn.type = "button";
     needBtn.addEventListener("click", openConnect);
-    needEl.appendChild(needBtn);
+    practiceBtn = make("button", "mantis-btn mantis-quiet", "Practice mode");
+    practiceBtn.type = "button";
+    practiceBtn.addEventListener("click", () => {
+      const agent = Mantis.agent;
+      if (!agent || typeof agent.practice !== "function") return;
+      agent.practice(!agent.practiceOn);
+      paintLink();
+      if (!coarse()) input.focus({ preventScroll: true });
+    });
+    needEl.append(needText, needBtn, practiceBtn);
+
+    chipsEl = make("div", "mantis-chips");
+    chipsEl.setAttribute("role", "group");
+    chipsEl.setAttribute("aria-label", "Example requests");
+    chipsEl.hidden = true;
 
     form = make("form", "mantis-row");
     form.noValidate = true;
@@ -99,43 +126,97 @@
     hintEl = make("div", "mantis-hint");
     hintEl.setAttribute("role", "status");
 
-    panel.append(closeBtn, logEl, needEl, form, hintEl);
+    panel.append(closeBtn, head, logEl, needEl, chipsEl, form, hintEl);
     document.documentElement.appendChild(panel);    // beside the cursor's layer, outside any transformed ancestor
 
     try { speakOn = canSpeak && window.localStorage.getItem(SPEAK_KEY) === "1"; } catch (e) { speakOn = false; }
     paintSpeak();
   }
 
-  /* ---------------- connection ---------------- */
+  /* ---------------- connection, practice mode, speed, examples ---------------- */
 
   function connected() {
     const l = Mantis.link;
     return !!(l && l.status && l.status.connected);
   }
+  function practising() {
+    const a = Mantis.agent;
+    return !!(a && a.practiceOn);
+  }
   function connectTarget() {            // where "Connect" can take the reader, if the page offers a connect panel
     const l = Mantis.link;
     if (l && typeof l.openPanel === "function") return () => l.openPanel();
+    if (l && typeof l.open === "function") return () => l.open();
     const el = document.getElementById("mantisConnect");
     if (el) return () => el.scrollIntoView({ behavior: "smooth", block: "center" });
     return null;
   }
+  /* The connect panel and this input would sit on top of each other in a small window: the input steps aside, and
+     comes back by itself once a server is connected. */
   function openConnect() {
     const go = connectTarget();
-    if (go) { try { go(); } catch (e) { console.error(e); } }
+    if (!go) return;
+    close();
+    reopen = true;
+    try { go(); } catch (e) { console.error(e); }
   }
   function paintLink() {
     if (!panel) return;
-    const ok = connected();
+    const ok = connected(), practice = !ok && practising(), agent = Mantis.agent;
     needEl.hidden = ok;
+    needEl.classList.toggle("mantis-practice", practice);
+    needText.textContent = practice ? ((agent && agent.PRACTICE_LABEL) || "Practice mode") : NEED;
     needBtn.hidden = !connectTarget();
-    if (ok) needEl.classList.remove("mantis-nudge");
-    input.placeholder = ok ? "Ask Mantis to do something" : "Connect a server first";
+    needBtn.title = "Connect an agent server: the language model runs there";
+    practiceBtn.hidden = !(agent && typeof agent.practice === "function");
+    practiceBtn.textContent = practice ? "Stop" : "Practice mode";
+    practiceBtn.title = practice ? "Leave practice mode" : "Try it with no server: a keyword matcher in this page, no language model";
+    if (ok || practice) needEl.classList.remove("mantis-nudge");
+    input.placeholder = ok ? "Ask Mantis to do something" : practice ? "Name a control, like: depth off" : "Connect a server first";
+    paintSpeed();
+    paintChips();
+    if (ok && reopen) { reopen = false; if (!isOpen) open(); }
   }
   function nudgeNeed() {
     needEl.hidden = false;
     needEl.classList.add("mantis-nudge");
     clearTimeout(nudgeTimer);
     nudgeTimer = setTimeout(() => needEl.classList.remove("mantis-nudge"), 2600);
+  }
+  /* The speed of the last answer, in the header. Practice mode has no model and so no speed: its label is in the line
+     above the examples instead. */
+  function paintSpeed() {
+    if (!panel) return;
+    const agent = Mantis.agent;
+    let s = null;
+    try { s = agent && connected() ? agent.speed : null; } catch (e) { s = null; }
+    const key = s ? JSON.stringify(s) : "";
+    if (key === speedKey) return;
+    speedKey = key;
+    speedEl.textContent = "";
+    if (s && agent.renderSpeed) speedEl.appendChild(agent.renderSpeed(s));
+  }
+  /* A few things to ask for, from what the page offers right now. Tapping one sends it. */
+  function paintChips() {
+    if (!panel) return;
+    const agent = Mantis.agent;
+    let list = [];
+    try { list = agent && typeof agent.examples === "function" ? agent.examples() : []; } catch (e) { list = []; }
+    const key = list.join("\n");
+    if (key === chipKey) return;
+    chipKey = key;
+    const hadFocus = chipsEl.contains(document.activeElement);
+    chipsEl.textContent = "";
+    chipsEl.hidden = !list.length;
+    if (!list.length) return;
+    chipsEl.appendChild(make("span", "mantis-chips-label", "Try"));
+    list.forEach((text) => {
+      const b = make("button", "mantis-chip", text);
+      b.type = "button";
+      b.addEventListener("click", () => { submit(text); if (!coarse()) input.focus({ preventScroll: true }); });
+      chipsEl.appendChild(b);
+    });
+    if (hadFocus && isOpen) input.focus({ preventScroll: true });
   }
 
   /* ---------------- the short list above the input ---------------- */
@@ -149,38 +230,36 @@
     const agent = Mantis.agent;
     if (wired || !agent || typeof agent.on !== "function") return;
     wired = true;
-    agent.on("start", (turn) => {
-      shown.push({ id: turn.id, text: turn.text, entries: [], running: true });
+    agent.on("queued", (turn) => {
+      shown.push(turn);
       while (shown.length > KEEP) shown.shift();
       paintLog();
     });
-    agent.on("entry", (entry) => {
-      const ex = find(entry.turn);
-      if (ex) { ex.entries.push(entry); paintLog(); }
-    });
+    agent.on("start", paintLog);
+    agent.on("entry", paintLog);
     agent.on("end", (turn) => {
-      const ex = find(turn.id);
-      if (ex) { ex.running = false; paintLog(); }
-      if (speakOn && turn.spoken) speak(turn.spoken);
+      paintLog();
+      paintSpeed();
+      paintChips();                     // what was just done changes what is worth offering ("depth off" becomes "on")
+      if (speakOn && turn && turn.spoken) speak(turn.spoken);
     });
-  }
-  function find(id) {
-    for (let i = shown.length - 1; i >= 0; i--) if (shown[i].id === id) return shown[i];
-    return null;
+    agent.on("mode", paintLink);
   }
   function paintLog() {
     if (!panel) return;
     const agent = Mantis.agent;
     logEl.textContent = "";
-    shown.forEach((ex) => {
-      const li = make("li", "mantis-ex");
-      li.appendChild(make("div", "mantis-ask", ex.text));
+    shown.forEach((turn) => {
+      const li = make("li", "mantis-ex" + (turn.source === "remote" ? " mantis-remote" : ""));
+      li.appendChild(make("div", "mantis-ask", turn.text));
       const ul = make("ul", "mantis-entries");
-      ex.entries.forEach((entry) => {
+      (turn.entries || []).forEach((entry) => {
         if (agent && agent.renderEntry) ul.appendChild(agent.renderEntry(entry));
       });
       li.appendChild(ul);
-      if (ex.running) li.appendChild(make("div", "mantis-wait", ex.entries.length ? "Working\u2026" : "Thinking\u2026"));
+      if (turn.queued) li.appendChild(make("div", "mantis-wait", "Waiting for the request before it\u2026"));
+      else if (turn.running) li.appendChild(make("div", "mantis-wait", turn.entries.length ? "Working\u2026" : "Thinking\u2026"));
+      else if (turn.mode === "practice") li.appendChild(make("div", "mantis-practice-note", (agent && agent.PRACTICE_LABEL) || "Practice mode"));
       logEl.appendChild(li);
     });
     logEl.scrollTop = logEl.scrollHeight;
@@ -196,17 +275,22 @@
     hintEl.classList.toggle("mantis-error", !!isError);
     if (text && ms !== 0) hintTimer = setTimeout(() => { hintEl.textContent = ""; }, ms || 6000);
   }
+  /* true if the words went to the agent. With no server and no practice mode nothing is sent, and the line that
+     offers both lights up. */
+  function submit(text) {
+    wire();
+    const agent = Mantis.agent;
+    if (!agent || typeof agent.handle !== "function") { hint("The agent part of this page did not load.", true); return false; }
+    if (!connected() && !practising()) { nudgeNeed(); return false; }
+    stopListening();
+    hint("");
+    Promise.resolve(agent.handle(text)).catch((e) => console.error(e));
+    return true;
+  }
   function send() {
     const text = input.value.trim();
     if (!text) return;
-    wire();
-    if (!connected()) { nudgeNeed(); return; }          // keep the words in the field: nothing is lost
-    const agent = Mantis.agent;
-    if (!agent || typeof agent.handle !== "function") { hint("The agent part of this page did not load.", true); return; }
-    stopListening();
-    input.value = "";
-    hint("");
-    Promise.resolve(agent.handle(text)).catch((e) => console.error(e));
+    if (submit(text)) input.value = "";                 // not sent: the words stay in the field, nothing is lost
   }
 
   /* ---------------- voice in: the Web Speech API ---------------- */
@@ -325,9 +409,16 @@
     paintLink();
     paintLog();
     aimTail();
+    aside = false;
+    reopen = false;
+    /* the open ledger would lie under this input in a narrow window: it folds away (its button stays) */
+    const agent = Mantis.agent;
+    if (agent && typeof agent.overlaps === "function" && agent.overlaps(panel)) agent.openLedger(false);
     input.focus({ preventScroll: true });
   }
   function close() {
+    aside = false;
+    reopen = false;
     if (!isOpen) return;
     isOpen = false;
     stopListening();
@@ -357,11 +448,29 @@
   });
   window.addEventListener("resize", aimTail);
 
+  /* The cursor is about to land on a control that lies under this input: the input steps aside so the control can be
+     seen changing, and comes back when the cursor is home again (not on a touch screen, where coming back would also
+     bring the keyboard up: there a tap on the cursor opens it as before). */
+  function stepAside(a) {
+    if (!isOpen || !a || !a.rect) return;
+    const p = panel.getBoundingClientRect(), r = a.rect, pad = 14;
+    if (r.left > p.right + pad || r.right < p.left - pad || r.top > p.bottom + pad || r.bottom < p.top - pad) return;
+    close();
+    aside = true;
+  }
+  function comeBack(a) {
+    if (!aside || !a || !a.docked) return;
+    aside = false;
+    if (!isOpen && !coarse()) open();
+  }
+
   function start() {
     wire();
     const c = Mantis.cursor;
     if (!c) return;
     c.on("tap", toggle);
+    c.on("aim", stepAside);
+    c.on("arrive", comeBack);
     c.show();                           // the resting cursor is the way in, so it is on the page from the start
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);

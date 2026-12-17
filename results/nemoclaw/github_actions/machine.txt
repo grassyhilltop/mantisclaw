@@ -1,0 +1,7 @@
+kernel 7.0.0-1020-azure
+cpus 4
+Mem:              15           0          14           0           0          14
+/dev/root       145G   60G   85G  42% /
+Docker version 28.0.4, build b8034c0
+lsm lockdown,capability,landlock,yama,apparmor,bpf,ima,evm
+install_seconds 295

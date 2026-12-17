@@ -1,0 +1,70 @@
+{
+ "nemotron-3.5-bolt:e2b": {
+  "baseline": {
+   "median_wall_ms": 315.2,
+   "median_prompt_ms": 91.6,
+   "median_out_tokens": 15.0,
+   "tokens_per_s": 69.6,
+   "acted": 7,
+   "of": 8
+  },
+  "thinking_on": {
+   "median_wall_ms": 3757.3,
+   "median_prompt_ms": 98.2,
+   "median_out_tokens": 241.5,
+   "tokens_per_s": 66.1,
+   "acted": 7,
+   "of": 8
+  },
+  "state_in_system_text": {
+   "median_wall_ms": 337.5,
+   "median_prompt_ms": 100.5,
+   "median_out_tokens": 15.0,
+   "tokens_per_s": 66.1,
+   "acted": 7,
+   "of": 8
+  }
+ },
+ "nemotron-3.5-bolt:e4b": {
+  "baseline": {
+   "median_wall_ms": 898.2,
+   "median_prompt_ms": 382.7,
+   "median_out_tokens": 15.0,
+   "tokens_per_s": 28.4,
+   "acted": 7,
+   "of": 8
+  },
+  "thinking_on": {
+   "median_wall_ms": 2890.5,
+   "median_prompt_ms": 381.1,
+   "median_out_tokens": 107.5,
+   "tokens_per_s": 41.3,
+   "acted": 7,
+   "of": 8
+  },
+  "state_in_system_text": {
+   "median_wall_ms": 860.1,
+   "median_prompt_ms": 352.1,
+   "median_out_tokens": 15.0,
+   "tokens_per_s": 29.1,
+   "acted": 7,
+   "of": 8
+  },
+  "drafter_off": {
+   "median_wall_ms": 510.1,
+   "median_prompt_ms": 200.2,
+   "median_out_tokens": 15.0,
+   "tokens_per_s": 48.4,
+   "acted": 7,
+   "of": 8
+  },
+  "drafter_3": {
+   "median_wall_ms": 613.3,
+   "median_prompt_ms": 316.3,
+   "median_out_tokens": 15.0,
+   "tokens_per_s": 47.8,
+   "acted": 7,
+   "of": 8
+  }
+ }
+}

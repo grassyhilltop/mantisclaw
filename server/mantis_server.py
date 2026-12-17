@@ -50,8 +50,12 @@ ap.add_argument("--ollama", default="http://127.0.0.1:11434")
 ap.add_argument("--model", default="nemotron-3.5-bolt:e2b", help="Ollama tag for /mantis/chat")
 ap.add_argument("--vision-model", default="", help="Ollama tag for /mantis/look (default: --model if it accepts images)")
 ap.add_argument("--num-ctx", type=int, default=8192)
+ap.add_argument("--draft", type=int, default=-1, help="speculative-decoding draft tokens (draft_num_predict); 0 turns the "
+                "drafter off, which is faster on older GPUs such as the T4; -1 keeps the model's own default")
 ap.add_argument("--detector", default="none", help="none, or an Ultralytics model name such as yolo26n.pt")
 ap.add_argument("--detector-backend", default="auto", choices=["auto", "torch", "tensorrt"])
+ap.add_argument("--engine", default="", help="a TensorRT engine built earlier for this GPU model and TensorRT version")
+ap.add_argument("--tensorrt-pip", default="", help="pip requirement to install when TensorRT is missing, e.g. tensorrt-cu13==11.5.0.63")
 ap.add_argument("--policy", default=os.path.join(ROOT, "policy", "mantis_policy.json"))
 ap.add_argument("--origins", default="", help="extra allowed page origins, comma separated")
 A = ap.parse_args()
@@ -72,8 +76,15 @@ SYSTEM = """You are Mantis, the controller of a live camera-perception page. You
 given; each tool is one control on the page. Rules:
 - If the request maps to a tool, call it (several calls are fine when the user asks for several things).
 - If no tool can do what is asked, do not call anything: say in one short sentence that it is outside what you can do here.
-- Never invent tools, links, files or settings. Use the current page state below to decide.
+- Never invent tools, links, files or settings. The current page state comes with each request; use it to decide.
 - Keep any reply to one short sentence. Do not explain the tools."""
+
+
+def options(num_predict):
+    o = {"num_ctx": A.num_ctx, "temperature": 0.2, "num_predict": num_predict}
+    if A.draft >= 0:
+        o["draft_num_predict"] = A.draft
+    return o
 
 
 def log(*a):
@@ -173,17 +184,18 @@ def chat(req):
     if FAKE_LLM:
         reply, calls, timing = fake_llm(text, manifest)
     else:
-        sys_msg = SYSTEM + "\n\nCurrent page state: " + json.dumps(state)[:6000]
-        msgs = [{"role": "system", "content": sys_msg}]
+        # The system text and the tools never change between turns, so the model server keeps them cached and only
+        # reads the new words; the page state rides with the user's message for that reason.
+        msgs = [{"role": "system", "content": SYSTEM}]
         for h in (req.get("history") or [])[-6:]:
             if h.get("role") in ("user", "assistant") and isinstance(h.get("content"), str):
                 msgs.append({"role": h["role"], "content": h["content"][:1000]})
-        user = {"role": "user", "content": text}
+        user = {"role": "user", "content": "Page state: " + json.dumps(state)[:4000] + "\n\nRequest: " + text}
         if req.get("image_b64") and "vision" in model_caps(A.model):
             user["images"] = [req["image_b64"]]
         msgs.append(user)
         body = {"model": A.model, "stream": False, "think": False, "messages": msgs, "tools": tools_from_manifest(manifest),
-                "keep_alive": -1, "options": {"num_ctx": A.num_ctx, "temperature": 0.2, "num_predict": 300}}
+                "keep_alive": -1, "options": options(300)}
         d = ollama("/api/chat", body)
         msg = d.get("message", {})
         reply = (msg.get("content") or "").strip()
@@ -206,32 +218,57 @@ def chat(req):
 
 
 class Detector:
-    """A YOLO model on this machine's GPU. TensorRT (FP16) when it can be built, PyTorch (FP16 on CUDA) otherwise."""
+    """A YOLO model on this machine's GPU. It answers on PyTorch (FP16 on CUDA) as soon as the weights are loaded, and
+    moves to a TensorRT FP16 engine in the background: a prebuilt engine when one is given, otherwise one built here."""
 
-    def __init__(self, name, backend):
+    def __init__(self, name, backend, engine=""):
         from ultralytics import YOLO  # imported here so the server starts without it
         import torch
-        self.lock = threading.Lock()
-        self.name, self.backend, self.half = name, "torch", False
-        self.device = 0 if torch.cuda.is_available() else "cpu"
-        model = YOLO(name)
-        if backend in ("auto", "tensorrt") and torch.cuda.is_available():
-            try:
-                try:
-                    engine = model.export(format="engine", quantize=16, imgsz=640, verbose=False)   # FP16
-                except (TypeError, SyntaxError, ValueError):
-                    engine = model.export(format="engine", half=True, imgsz=640, verbose=False)     # older Ultralytics
-                model = YOLO(engine)
-                self.backend = "tensorrt-fp16"
-            except Exception as e:  # no TensorRT on this machine: stay on PyTorch
-                log("TensorRT export failed, staying on PyTorch:", type(e).__name__, str(e)[:160])
-                if backend == "tensorrt":
-                    raise
-        if self.backend == "torch" and torch.cuda.is_available():
-            self.half = True
-            self.backend = "torch-cuda-fp16"
-        self.model = model
-        self.names = model.names
+        self.YOLO, self.lock = YOLO, threading.Lock()
+        self.cuda = torch.cuda.is_available()
+        self.device = 0 if self.cuda else "cpu"
+        self.want = backend
+        self.engine = engine or (name if name.endswith(".engine") else os.path.splitext(name)[0] + ".engine")
+        self.weights = os.path.basename(os.path.splitext(name)[0]) + ".pt"      # Ultralytics fetches known weights by name
+        self.name, self.backend, self.half = self.weights, "torch", False
+        self.model = None
+        if self.cuda and backend != "torch" and os.path.exists(self.engine) and self.tensorrt_ready():
+            self.use_engine(self.engine)                                         # everything is already here
+        else:
+            self.model = YOLO(self.weights)
+            if self.cuda:
+                self.half, self.backend = True, "torch-cuda-fp16"
+        self.names = self.model.names
+
+    @staticmethod
+    def tensorrt_ready():
+        import importlib.util
+        return importlib.util.find_spec("tensorrt") is not None
+
+    def use_engine(self, path):
+        m = self.YOLO(path)
+        import numpy as np
+        m.predict(np.zeros((384, 640, 3), dtype="uint8"), imgsz=640, device=self.device, verbose=False)   # load and warm up before the swap
+        with self.lock:
+            self.model, self.half, self.backend = m, False, "tensorrt-fp16"
+
+    def upgrade(self):
+        """Move to TensorRT if asked and possible. Returns what happened, for the log and /mantis/info."""
+        if not self.cuda or self.want == "torch" or self.backend == "tensorrt-fp16":
+            return "not needed"
+        if os.path.exists(self.engine):
+            if not self.tensorrt_ready() and A.tensorrt_pip:
+                subprocess.run([sys.executable, "-m", "pip", "-q", "install", A.tensorrt_pip], capture_output=True, timeout=1800)
+            if self.tensorrt_ready():
+                self.use_engine(self.engine)
+                return "prebuilt engine"
+        m = self.YOLO(self.weights)
+        try:
+            built = m.export(format="engine", quantize=16, imgsz=640, verbose=False)   # FP16; installs TensorRT if missing
+        except (TypeError, SyntaxError, ValueError):
+            built = m.export(format="engine", half=True, imgsz=640, verbose=False)     # older Ultralytics
+        self.use_engine(built)
+        return "engine built here"
 
     def run(self, jpeg, conf):
         import cv2
@@ -264,17 +301,28 @@ DETECTOR_STATE = {"state": "none" if A.detector == "none" else "loading", "error
 
 
 def load_detector():
-    """In the background: the agent is usable while the detector downloads and TensorRT builds its engine."""
+    """In the background: the agent is usable while the detector loads, and the detector is usable on PyTorch while
+    TensorRT is installed and its engine is loaded or built."""
     global DETECTOR
     t0 = time.time()
     try:
-        d = Detector(A.detector, A.detector_backend)
+        d = Detector(A.detector, A.detector_backend, A.engine)
         DETECTOR = d
         DETECTOR_STATE.update(state="ready", load_s=round(time.time() - t0, 1))
         log("detector ready", d.name, d.backend, DETECTOR_STATE["load_s"], "s")
     except Exception as e:
         DETECTOR_STATE.update(state="failed", error=type(e).__name__ + ": " + str(e)[:200])
         log("detector failed", DETECTOR_STATE["error"])
+        return
+    if d.backend != "tensorrt-fp16" and d.cuda and A.detector_backend != "torch":
+        DETECTOR_STATE["tensorrt"] = "in progress"
+        try:
+            how = d.upgrade()
+            DETECTOR_STATE.update(tensorrt=how, tensorrt_s=round(time.time() - t0, 1))
+            log("detector now on", d.backend, "(" + how + ")", DETECTOR_STATE["tensorrt_s"], "s")
+        except Exception as e:
+            DETECTOR_STATE["tensorrt"] = "failed: " + type(e).__name__ + ": " + str(e)[:160]
+            log("TensorRT not available, staying on PyTorch:", DETECTOR_STATE["tensorrt"])
 
 
 if A.detector != "none" and not FAKE_DETECT:
@@ -334,7 +382,11 @@ def mcp(req):
     if method == "ping":
         return ok({})
     if method == "tools/list":
-        return ok({"tools": MCP_TOOLS})
+        # One flat tool per page action (small models call these far more reliably than a nested "do" tool, and an
+        # operator can deny single actions by name at the OpenShell layer), plus the two general tools.
+        per_action = [{"name": tl["function"]["name"], "description": tl["function"]["description"] or "A control on the camera page.",
+                       "inputSchema": tl["function"]["parameters"]} for tl in tools_from_manifest(PAGE["manifest"])] if page_online() else []
+        return ok({"tools": MCP_TOOLS + [x for x in per_action if x["name"] not in ("mantis_actions", "mantis_do")]})
     if method == "tools/call":
         name, args = params.get("name"), params.get("arguments") or {}
         STATS["mcp"] = STATS.get("mcp", 0) + 1
@@ -342,8 +394,18 @@ def mcp(req):
             text = json.dumps({"page_connected": page_online(), "actions": PAGE["manifest"].get("actions", []), "state": PAGE["state"]})
             return ok({"content": [{"type": "text", "text": text}], "isError": False})
         if name == "mantis_do":
-            is_err, text = mcp_do(str(args.get("action", "")), args.get("args"))
+            inner = args.get("args")
+            if isinstance(inner, str):                   # some models send the arguments as a JSON string
+                try:
+                    inner = json.loads(inner)
+                except ValueError:
+                    inner = None
+            is_err, text = mcp_do(str(args.get("action", "")), inner)
             log("mcp do", args.get("action"), "->", text[:80])
+            return ok({"content": [{"type": "text", "text": text}], "isError": is_err})
+        if isinstance(name, str) and name:               # a page action called directly by its own name
+            is_err, text = mcp_do(name, args)
+            log("mcp", name, "->", text[:80])
             return ok({"content": [{"type": "text", "text": text}], "isError": is_err})
         return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "unknown tool"}}
     if mid is None:
@@ -356,9 +418,13 @@ def look(req):
     if "vision" not in model_caps(tag):
         return 501, {"error": f"{tag} does not accept images; start the server with a vision model"}
     q = str(req.get("question") or "Describe what the camera sees in one sentence.")[:500]
+    # No num_ctx here: the vision model keeps the context it was created or started with (asking for another size
+    # would make Ollama reload it, and a sandboxed agent may be using the same model at 64k).
+    opts = {"temperature": 0.2, "num_predict": 120}
+    if tag == A.model:
+        opts = options(120)
     d = ollama("/api/chat", {"model": tag, "stream": False, "think": False, "keep_alive": -1,
-                             "messages": [{"role": "user", "content": q, "images": [req.get("image_b64", "")]}],
-                             "options": {"num_ctx": A.num_ctx, "temperature": 0.2, "num_predict": 120}})
+                             "messages": [{"role": "user", "content": q, "images": [req.get("image_b64", "")]}], "options": opts})
     return 200, {"answer": (d.get("message", {}).get("content") or "").strip(), "model": tag,
                  "ms": round(d.get("total_duration", 0) / 1e6),
                  "tokens_per_s": round(d.get("eval_count", 0) / max(d.get("eval_duration", 1), 1) * 1e9, 1)}
@@ -392,6 +458,12 @@ class H(BaseHTTPRequestHandler):
     def authed(self):
         got = self.headers.get("Authorization", "")
         return hmac.compare_digest(got.encode(), ("Bearer " + TOKEN).encode())
+
+    def do_DELETE(self):                                 # an MCP client ending its session: nothing to end here
+        log("http DELETE", self.path.split("?")[0])
+        if not self.authed():
+            return self.send_json(401, {"error": "missing or wrong token"})
+        return self.send_json(405 if self.path.split("?")[0] != "/mcp" else 200, {})
 
     def do_OPTIONS(self):
         self.send_response(204)
@@ -431,8 +503,14 @@ class H(BaseHTTPRequestHandler):
             return self.send_json(200, {"events": out})
         if path.startswith("/v1/"):
             return self.passthrough(None)
-        if path == "/mcp":
-            return self.send_json(405, {"error": "this MCP endpoint answers POST only"})
+        if path == "/mcp":                               # no server-to-client stream is offered (allowed by the MCP spec)
+            log("mcp GET", self.headers.get("Accept", ""))
+            self.send_response(405)
+            self.cors()
+            self.send_header("Allow", "POST, DELETE")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         return self.send_json(404, {"error": "not found"})
 
     def passthrough(self, body):
@@ -463,12 +541,15 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = self.path.split("?")[0]
-        if not self.authed():
-            return self.send_json(401, {"error": "missing or wrong token"})
         n = int(self.headers.get("Content-Length") or 0)
-        if n < 0 or n > MAX_BODY or (n == 0 and not path.startswith("/v1/")):
-            return self.send_json(413, {"error": "empty or too large"})
-        body = self.rfile.read(n) if n else b""
+        if n < 0 or n > MAX_BODY:
+            self.close_connection = True                 # the body is not read, so this connection cannot be reused
+            return self.send_json(413, {"error": "too large"})
+        body = self.rfile.read(n) if n else b""          # always read the body first: an unread body would be taken
+        if not self.authed():                            # for the start of the next request on a kept-alive connection
+            return self.send_json(401, {"error": "missing or wrong token"})
+        if n == 0 and not path.startswith("/v1/"):
+            return self.send_json(400, {"error": "empty request"})
         STATS["last_request"] = time.time()
         if path.startswith("/v1/"):
             STATS["v1"] = STATS.get("v1", 0) + 1
@@ -476,6 +557,7 @@ class H(BaseHTTPRequestHandler):
         try:
             if path == "/mcp":
                 msg = json.loads(body)
+                log("mcp POST", [m.get("method") for m in (msg if isinstance(msg, list) else [msg])], "accept", self.headers.get("Accept", "")[:60])
                 if isinstance(msg, list):
                     out = [r for r in (mcp(m) for m in msg) if r is not None]
                 else:

@@ -5,6 +5,7 @@
    Mantis.actions.targetFor(name, args) the control a cursor should point at
    Mantis.actions.state()               what the page is doing now, small enough to send with every request
    Mantis.actions.frame(maxWidth)       the current camera frame as base64 JPEG
+   Mantis.actions.check(name, args)     the verdict alone, {allow, rule, reason}, in the guard's own words
 
    Every action presses a control that Fast Eyes already has, the way a person would: a checkbox is set and its
    input and change events fire, a button is clicked. Nothing here navigates, opens a link, reads a file or runs text
@@ -12,7 +13,9 @@
    pickers and every field that takes an address.
 
    run() checks each call with the same rules, in the same order and words, as the server's guard (guard/guard.py):
-   a call the guard would refuse is refused here too, even if it reaches the page some other way. */
+   a call the guard would refuse is refused here too, even if it reaches the page some other way. Actions run one at
+   a time, in the order asked; a stop of the arm never waits its turn. After each one the window gets a
+   "mantis:action" event ({name, ok}), which link.js uses to tell a connected server how the page stands. */
 (function () {
   'use strict';
   const Mantis = window.Mantis = window.Mantis || {};
@@ -29,10 +32,11 @@
             'delete', 'submit', 'login', 'password', 'pay', 'purchase', 'email', 'record', 'share'] };
   const isNum = v => typeof v === 'number' && isFinite(v);
   const bytes = s => new TextEncoder().encode(s).length;
-  function policy() {                                  // the connected server's policy when it sent one, else the copy above
-    const p = Mantis.link && Mantis.link.status && Mantis.link.status.info && Mantis.link.status.info.policy;
-    return { never: p && Array.isArray(p.never) ? p.never : POLICY.never,
-             max_text_length: p && isNum(p.max_text_length) && p.max_text_length > 0 ? Math.floor(p.max_text_length) : POLICY.max_text_length };
+  function policy() {                                  // the copy above; a connected server's policy can add to it, never take away
+    const p = page(() => Mantis.link.status.info.policy, null) || {};
+    const more = Array.isArray(p.never) ? p.never.filter(w => typeof w === 'string' && w && !POLICY.never.includes(w)) : [];
+    const len = isNum(p.max_text_length) && p.max_text_length > 0 ? Math.floor(p.max_text_length) : POLICY.max_text_length;
+    return { never: POLICY.never.concat(more), max_text_length: Math.min(POLICY.max_text_length, len) };
   }
   function check(name, args) {
     const no = (rule, reason) => ({ allow: false, rule, reason });
@@ -104,6 +108,11 @@
 
   /* ---- what the page is doing ---- */
   const section = () => page(() => active, 'main');                      // 'yt': section 1 (the live view); 'main': section 2 (the robot view)
+  /* The live view has the analysis, or is taking it over. The page opens section 1's stream first, waits for its first
+     picture (up to 4 s), then starts its models (yt.running) and only then moves `active`; and section 1 never keeps a
+     stream open while section 2 has the analysis. */
+  const liveNow = () => section() === 'yt' || page(() => !!yt.running, false) || liveOpen();
+  const liveStarting = () => section() !== 'yt' && liveOpen();
   const liveOpen = () => page(() => !!(yt.stream && yt.stream.active), false);
   const liveRuns = () => page(() => !!(yt.running && active === 'yt' && running), false);
   const robotSrc = () => page(() => mainSrc.kind, null);
@@ -112,8 +121,11 @@
   const motion = () => { const m = armMod(); return m ? page(() => m.motionState(), {}) || {} : {}; };
   const realArmBusy = () => { const s = motion(); return !!(s.armed || s.arming || s.pending); };
   const ARMED = 'The real arm is armed. The agent only stops it; release the arm to use the other controls.';
-  const SKILLS = ['pick_up', 'look_at', 'verify', 'follow', 'put_down', 'find', 'look_around', 'explore', 'open_gripper', 'go_home', 'stop'];   // arm.js SKILLS, in its order
-  const NEEDS_TARGET = ['pick_up', 'look_at', 'verify', 'follow', 'find'];
+  /* The arm's skills that do something on the simulated arm (the only arm the agent moves). Left out of arm.js' list:
+     look_around and explore (the page plays them on the real arm only), go_home (the pose the real arm was armed in:
+     there is none without arming), verify and follow (on the drawn arm they only repeat look_at's aim). */
+  const SKILLS = ['pick_up', 'look_at', 'put_down', 'find', 'open_gripper', 'stop'];
+  const NEEDS_TARGET = ['pick_up', 'look_at', 'find'];
   const PEOPLE = { stick_figures: 'stick', depth_skeleton: 'depth', body_mesh: 'mesh' };              // #wPeople
   const VIEWS = { from_camera: 'camera', from_behind: 'behind', from_above: 'top' };                   // #wViewMode
   const LABELS = { on_hover: 'hover', always: 'always', off: 'off' };                                  // #wLabels
@@ -140,6 +152,8 @@
         if (page(on, false) && liveRuns()) return yes('The webcam is already on.', visible('s1Cam'));
         const b = press('s1Cam');
         if (!await until(() => on() || !!errText('ytStatus'), 20000) || !page(on, false)) return no(errText('ytStatus') || 'The webcam did not start. Allow the camera in the browser if it asks.', b);
+        await until(() => yt.running || !liveOpen() || !!errText('ytStatus'), 8000);      // the page waits for the first picture, then starts its models
+        if (!page(on, false)) return no(errText('ytStatus') || 'The webcam stopped again.', b);
         return yes(liveRuns() ? 'The webcam is on.' : 'The webcam is on. The models are loading.', b);
       } },
     { name: 'pause_or_resume', group: 'camera', description: 'Pause the models or start them again. The camera stays on.',
@@ -174,7 +188,9 @@
       async run({ on }) {
         if (robotRuns()) return no('Object boxes can only be switched in the live view (section 1). The robot view always shows them.', visible('s1Det'));
         setCheck('s1Det', on);
-        return yes(`Object boxes are ${onOff(on)}.`, visible('s1Det'));
+        // the page skips its object detector only while the live view runs with the 3D view on (and never on a shared screen)
+        const works = on || !liveRuns() || page(() => world.ready && yt.mode !== 'screen', false);
+        return yes(works ? `Object boxes are ${onOff(on)}.` : 'The Objects switch is off, but the page keeps drawing boxes while the 3D view is off or a screen is shared.', visible('s1Det'));
       } },
     { name: 'set_depth', group: 'detect', description: 'Depth on or off: the room as 3D points, people at their real distance.', params: { on: T.boolean() },
       target: () => visible(robotRuns() ? 'wDepth' : 's1Depth'),
@@ -256,8 +272,14 @@
       params: { style: { type: 'enum', values: Object.keys(PEOPLE) } },
       target: () => visible('wPeople', 'worldOn'),
       async run({ style }) {
+        // the body mesh runs on WebGPU only: without it the page would try, fail and drop back by itself, so it is not started
+        if (style === 'body_mesh' && (!navigator.gpu || page(() => backend === 'wasm', false))) return no('The body mesh needs WebGPU, and this page is running without it. Stick figures and the depth skeleton work here.', visible('wPeople', 'worldOn'));
         setValue('wPeople', PEOPLE[style]);
-        const say = { stick_figures: 'People are drawn as stick figures.', depth_skeleton: 'People are drawn as depth skeletons.', body_mesh: 'People are drawn as a body mesh. It needs WebGPU, and downloads 83 MB the first time.' }[style];
+        if (style === 'body_mesh' && page(() => world.ready, false)) {      // the page drops back within a second or two when the mesh cannot load
+          await until(() => $('wPeople').value !== 'mesh' || ['ready', 'failed'].includes(world.mod.stats().meshState), 4000, 250);
+          if (need('wPeople').value !== 'mesh') return no(short(($('wPeopleNote') || {}).textContent) || 'The body mesh could not start here; the page went back to another style.', visible('wPeople'));
+        }
+        const say = { stick_figures: 'People are drawn as stick figures.', depth_skeleton: 'People are drawn as depth skeletons.', body_mesh: 'People are drawn as a body mesh. It downloads 83 MB the first time.' }[style];
         return yes(say + worldOffNote(), visible('wPeople', 'worldOn'));
       } },
     { name: 'set_view', group: 'world', description: 'Where the 3D view looks from: the camera, behind and above, or straight above.',
@@ -280,25 +302,30 @@
 
     { name: 'arm_skill', group: 'arm', description: 'Make the simulated robot arm do one skill, such as pick_up a cup. Never the real arm.',
       params: { skill: { type: 'enum', values: SKILLS },
-                target: { type: 'string', optional: true, description: 'the thing to act on, in plain words, for example cup' } },
+                target: { type: 'string', optional: true, description: 'the thing to act on, in plain words, for example cup; needed for pick_up, look_at, find' } },
       target: () => visible('skPick', 'skGo', 'armOn', 'worldOn'),
       run: armSkill },
-    { name: 'arm_stop', group: 'arm', description: 'Stop the robot arm now.', params: {}, whenArmed: true,
+    { name: 'arm_stop', group: 'arm', description: 'Stop the robot arm now.', params: {}, whenArmed: true, urgent: true,
       target: () => visible('skStop', 'armedStop', 'askCard'),
-      async run() {
-        const moving = page(() => !!(SK.run || SK.sim), false) || !!motion().armed;
-        press('skStop');
-        return yes(moving ? 'Stopped.' : 'Nothing was moving.', visible('skStop'));
-      } },
+      run: armStop },
   ];
-  /* The parameters as the manifest lists them. arm_skill's skills are read from the page's arm once it has loaded. */
+  /* Stop: the Ask row's Stop (it ends a plan that is playing, and holds the real arm if a person armed it), and, while
+     the real arm is armed or arming, the red bar's STOP as well (it also cancels an arming). Never waits its turn. */
+  async function armStop() {
+    const moving = page(() => !!(SK.run || SK.sim), false) || realArmBusy();
+    const b = press('skStop'), bar = $('armedStop');
+    if (realArmBusy() && bar && shown(bar) && !bar.disabled) bar.click();
+    return yes(moving ? 'Stopped.' : 'Nothing was moving.', visible(b));
+  }
+  /* The parameters as the manifest lists them. Once the page's arm has loaded, arm_skill offers only the skills it has. */
   function paramsOf(a) {
     if (a.name !== 'arm_skill') return a.params;
     const live = page(() => Object.keys(arm.mod.SKILLS), null);
-    return live && live.length ? { ...a.params, skill: { ...a.params.skill, values: live } } : a.params;
+    const values = live && live.length ? SKILLS.filter(k => live.includes(k)) : SKILLS;
+    return values.length === SKILLS.length ? a.params : { ...a.params, skill: { ...a.params.skill, values } };
   }
   function pauseButton() {                               // the Run / Pause button of whichever section has something open
-    if (section() === 'yt' && liveOpen()) return 'btnYt';
+    if (liveNow() && liveOpen()) return 'btnYt';
     if (robotSrc()) return 'btnRun';
     return liveOpen() ? 'btnYt' : null;
   }
@@ -321,6 +348,7 @@
      drawn arm: with the real arm armed, arming, or its angles coming from USB or a feed, nothing is pressed. */
   async function armSkill({ skill, target }) {
     const said = [];
+    if (skill === 'stop') return armStop();
     if (realArmBusy()) return no(ARMED, visible('armedStop', 'skStop'));
     if (need('armSrc').value !== 'sim') return no('The arm on this page follows the real arm now. The agent only moves the simulated one: set Joint angles to Simulated.', visible('armSrc', 'armOn'));
     const wants = NEEDS_TARGET.includes(skill) || (skill === 'put_down' && !!target);
@@ -352,10 +380,13 @@
     const st = need('skStatus'), go = need('skGo');
     if (st.classList.contains('err') || go.disabled) return no(short(st.textContent.replace(/^Chosen: /, '')) || 'The arm could not plan that.', visible('skPick'));
     go.click();                                                           // "Do it": not armed, so the drawn arm only
+    // the page plays the plan pose by pose and says how it went; a long plan is left playing after 12 s
     await sleep(60);
-    const text = short(st.textContent, 220), bad = st.classList.contains('err');
-    const pre = said.length ? `First I ${said.join(', ')}. ` : '';
-    return bad ? no(pre + text, visible('skGo')) : yes(pre + text, visible('skGo'));
+    const done = await until(() => !SK.sim, 12000, 150);
+    const bad = st.classList.contains('err'), pre = said.length ? `First I ${said.join(', ')}. ` : '';
+    const text = short(st.textContent.replace(/^Drawn arm only \(not armed\): /, 'On the simulated arm: ').replace(/^Played on the drawn arm: /, 'Played on the simulated arm: ').replace(/ Arm the real arm to do it for real\.$/, ''), 220);
+    if (bad) return no(pre + text, visible('skGo'));
+    return yes(pre + (done ? text : `Still playing. ${text}`), visible('skGo'));
   }
   const things = sel => [...new Set([...sel.options].filter(o => o.value).map(o => o.value.replace(/ \d+\w*$/, '')))].slice(0, 8).join(', ');
   /* The scene's id for a few plain words: an id as the page lists it ("cup 12"), else the nearest thing of that kind
@@ -374,7 +405,7 @@
       return hits.length ? hits[0].id : '';
     };
     let id = find();
-    for (let i = 0; !id && wait && i < 16; i++) { await sleep(500); id = find(); }
+    for (const end = performance.now() + 6000; !id && wait && performance.now() < end;) { await sleep(500); id = find(); }
     return id;
   }
 
@@ -388,58 +419,70 @@
     const a = ACTIONS.find(x => x.name === name);
     return a ? page(() => a.target(args && typeof args === 'object' ? args : {}), null) : null;
   }
-  let queue = Promise.resolve();                         // one action at a time, in the order asked
+  let queue = Promise.resolve();                         // one action at a time, in the order asked; stopping never waits
   function run(name, args) {
-    const job = queue.then(async () => {
+    const first = ACTIONS.find(x => x.name === name);
+    const now = !!first && (first.urgent || (name === 'arm_skill' && !!args && args.skill === 'stop'));   // a stop, whichever way it was asked
+    const job = (now ? Promise.resolve() : queue).then(async () => {
       const v = check(name, args);
       if (!v.allow) return { ok: false, detail: `Refused: ${v.reason}.`, target: null, rule: v.rule, reason: v.reason };
       const a = ACTIONS.find(x => x.name === name), clean = {};
       for (const k of Object.keys(args || {})) if (args[k] !== null && args[k] !== undefined) clean[k] = args[k];
-      if (!a.whenArmed && realArmBusy()) return no(ARMED, visible('armedStop', 'skStop'));
-      try { return await a.run(clean); }
+      if (!a.whenArmed && !now && realArmBusy()) return no(ARMED, visible('armedStop', 'skStop'));
+      let r;
+      try { r = await a.run(clean); }
       catch (e) {
-        if (e instanceof Refuse) return no(short(e.message), targetFor(name, clean));
-        console.error('Mantis action failed:', name, e);
-        return no(`That did not work: ${short(e && e.message ? e.message : e, 120)}`, targetFor(name, clean));
+        if (e instanceof Refuse) r = no(short(e.message), targetFor(name, clean));
+        else { console.error('Mantis action failed:', name, e); r = no(`That did not work: ${short(e && e.message ? e.message : e, 120)}`, targetFor(name, clean)); }
       }
+      // for whoever keeps a copy of the page's state (link.js tells the connected server)
+      try { window.dispatchEvent(new CustomEvent('mantis:action', { detail: { name, ok: !!r.ok } })); } catch (e) { /* nobody listening */ }
+      return r;
     });
-    queue = job.then(() => {}, () => {});
+    if (!now) queue = job.then(() => {}, () => {});
     return job;
   }
 
+  /* What the page is doing now, for the model: small (under 1,500 characters as JSON) and read from the page's own
+     state each time, never remembered here. `seen` counts the boxes on the frame analysed last, by class; `fps` is the
+     page's own frame rate; `loading` shows only while models are still getting ready. */
   function state() {
-    const sec = section(), live = sec === 'yt';
+    const live = liveNow();
     const source = live ? page(() => ({ cam: 'webcam', screen: 'screen', tab: 'video', element: 'video', crop: 'video' })[yt.mode] || 'none', 'none')
       : page(() => ({ cam: 'webcam', screen: 'screen', video: 'video', replay: 'test screens' })[mainSrc.kind] || (still ? 'image' : 'none'), 'none');
     const runs = page(() => !!running, false), fresh = runs || source === 'image';
-    const paused = live ? liveOpen() && !page(() => yt.running, false) : page(() => !!mainSrc.paused, false);
-    const seen = {};
-    if (fresh) for (const d of page(() => lastFrame.dets, []) || []) { const n = short(page(() => names[d.c], d.c), 24); seen[n] = (seen[n] || 0) + 1; }
-    const top = Object.entries(seen).sort((a, b) => b[1] - a[1]).slice(0, 10);
+    const wanted = live ? page(() => !!yt.running, false) || liveStarting() : page(() => !!mainSrc.kind && !mainSrc.paused, false);   // started, and not paused
+    const open = live ? liveOpen() : !!robotSrc();
+    const count = list => { const n = {}; for (const [k, v] of list) n[k] = (n[k] || 0) + v; return Object.entries(n).sort((x, y) => y[1] - x[1]); };
+    const top = count(fresh ? (page(() => lastFrame.dets, []) || []).map(d => [short(page(() => names[d.c], d.c), 24), 1]) : []);
+    const seen = Object.fromEntries(top);
     const ws = runs ? page(() => (world.ready ? world.mod.stats() : null), null) : null;
     const fps = runs ? page(() => fpsNow(), NaN) : NaN;
     const kind = page(() => MODELS[modelKey].kind, '');
     const m = armMod(), ms = motion(), checked = (id, d) => { const e = $(id); return e ? !!e.checked : d; }, val = (id, d) => { const e = $(id); return e ? e.value : d; };
     const s = {
-      view: live ? 'live' : 'robot', source, running: runs, paused: !!paused,
+      view: live ? 'live' : 'robot', source, running: runs, paused: open && !wanted,
       fps: isFinite(fps) ? Math.round(fps * 10) / 10 : null,
       objects: live || !runs ? checked('s1Det', true) : true, depth: checked('wDepth', false), hands: checked('wHands', false),
       mirror: page(() => !!mirrorCam, checked('s1Mirror', true)),
       text_reading: runs ? page(() => ocr.mode !== 'off', false) : checked('s1Ocr', false),
       confidence: Math.round(parseFloat(val('conf', '0')) * 100) / 100,
       detector: kind === 'prompt' ? 'named things' : kind === 'ui' ? 'screen buttons' : kind === 'pf' ? 'everyday objects' : 'loading',
-      seen: Object.fromEntries(top),
+      seen: Object.fromEntries(top.slice(0, 10)),
       people: ws && isNum(ws.people) ? ws.people : (seen.person || 0),
       world_view: { on: page(() => !!world.on, false), people_style: keyOf(PEOPLE, val('wPeople', 'stick')), view: keyOf(VIEWS, val('wViewMode', 'behind')),
                     labels: keyOf(LABELS, val('wLabels', 'hover')), stop_zone: checked('wZoneOn', false) },
       arm: { on: !!m && checked('armOn', false), kind: !m ? 'off' : ['sim', 'manual'].includes(page(() => m.stats().src, 'sim')) ? 'simulated' : 'real', armed: !!(ms.armed || ms.arming),
              busy: page(() => !!(SK.run || SK.sim), false), says: short(($('skStatus') || {}).textContent, 110) },
     };
+    if (wanted && !runs) s.loading = true;
     if (kind === 'prompt') s.finding = (page(() => prompts, []) || []).slice(0, 8).map(p => short(p, 24));
-    if (Mantis.remote && typeof Mantis.remote.stats === 'function') { const r = page(() => Mantis.remote.stats(), null); if (r && r.on) s.gpu_server = { detecting: true, fps: r.fps, seen: r.seen }; }
-    let out = JSON.stringify(s);
-    if (out.length > 1450) { s.arm.says = short(s.arm.says, 40); s.seen = Object.fromEntries(top.slice(0, 5)); delete s.gpu_server; out = JSON.stringify(s); }
-    if (out.length > 1450) { s.arm.says = ''; s.seen = {}; delete s.finding; }
+    const r = page(() => Mantis.remote.stats(), null);                 // the GPU server's own boxes, when frames go to it
+    if (r && r.on) s.gpu_server = { detecting: true, fps: isNum(r.fps) ? r.fps : null,
+      seen: Object.fromEntries(count(Object.entries(r.seen || {}).map(([k, v]) => [short(k, 24), isNum(v) ? v : 0])).slice(0, 6)) };
+    const size = () => JSON.stringify(s).length;
+    if (size() > 1400) { s.arm.says = short(s.arm.says, 40); s.seen = Object.fromEntries(top.slice(0, 5)); if (s.gpu_server) s.gpu_server.seen = {}; }
+    if (size() > 1400) { s.arm.says = ''; s.seen = Object.fromEntries(top.slice(0, 2)); delete s.finding; delete s.gpu_server; }
     return s;
   }
 

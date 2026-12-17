@@ -1,0 +1,12 @@
+# The stand-in page's ledger while the sandboxed agent worked (tools/fake_page.py, 17 Dec 2026)
+page online with 6 actions
+REFUSED   {} G1 the call has no action name
+REFUSED   {} G1 the call has no action name
+REFUSED   {} G1 the call has no action name
+REFUSED  open_url {"url": "https://example.com"} G2 actions named like 'url' are never allowed
+poll failed: HTTPError
+DID      set_depth {"on": false}
+DID      set_confidence {"value": 0.8}
+DID      arm_command {"command": "pick_up", "target": "teddy"}
+DID      set_person_detection {"on": false}
+DID      set_depth {"on": true}

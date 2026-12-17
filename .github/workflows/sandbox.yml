@@ -1,0 +1,52 @@
+# Proves, on a stock GitHub-hosted Linux machine, that the real NemoClaw / OpenShell sandbox installs with no prompt
+# and enforces its policy: the same script and the same 25 checks that were run by hand (nemoclaw/README.md).
+# The model here is the small NVIDIA Nemotron 3.5 Bolt E2B on the runner's CPUs: enough to onboard, far too slow to chat.
+name: sandbox
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['nemoclaw/setup_container.sh', 'nemoclaw/policy_probe.sh', 'nemoclaw/policies/**', '.github/workflows/sandbox.yml']
+permissions:
+  contents: read
+jobs:
+  nemoclaw-sandbox:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: What this machine is
+        run: |
+          { echo "kernel $(uname -r)"; echo "cpus $(nproc)"; free -g | sed -n 2p; df -h / | tail -1; docker --version;
+            echo "lsm $(cat /sys/kernel/security/lsm 2>/dev/null || echo unreadable)"; } | tee "$RUNNER_TEMP/machine.txt"
+      - name: Install NemoClaw, OpenShell and a small Nemotron model (no prompts)
+        run: |
+          # as the ordinary user, with a systemd user session, the way a person's own Linux machine is set up
+          sudo loginctl enable-linger "$USER"; sleep 3
+          export XDG_RUNTIME_DIR=/run/user/$(id -u) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus
+          t0=$(date +%s)
+          MODEL=nemotron-3.5-bolt:e2b SANDBOX=bolt-claw TIER=balanced bash nemoclaw/setup_container.sh "$RUNNER_TEMP/nc-logs"
+          echo "install_seconds $(( $(date +%s) - t0 ))" | tee -a "$RUNNER_TEMP/machine.txt"
+      - name: Policy probe (25 checks from inside the sandbox)
+        run: |
+          export XDG_RUNTIME_DIR=/run/user/$(id -u) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus
+          bash nemoclaw/policy_probe.sh bolt-claw "$RUNNER_TEMP/policy_probe.md" || true
+          cat "$RUNNER_TEMP/policy_probe.md" >> "$GITHUB_STEP_SUMMARY"
+          tail -1 "$RUNNER_TEMP/policy_probe.md" | grep -q ' 0 failed'
+      - name: If it failed, say why
+        if: failure()
+        run: |
+          tail -60 "$RUNNER_TEMP/nc-logs/nemoclaw-install.log" || true
+          tail -40 ~/.local/state/nemoclaw/openshell-docker-gateway/openshell-gateway.log 2>/dev/null || true
+          journalctl --user --unit nemoclaw-openshell-gateway --no-pager --lines=60 2>/dev/null || true
+      - name: Keep the evidence
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/evidence"; sudo cp -r "$RUNNER_TEMP/nc-logs" "$RUNNER_TEMP/evidence/" 2>/dev/null || true
+          sudo cp "$RUNNER_TEMP/machine.txt" "$RUNNER_TEMP/policy_probe.md" "$RUNNER_TEMP/evidence/" 2>/dev/null || true
+          sudo chmod -R a+r "$RUNNER_TEMP/evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nemoclaw-sandbox-evidence
+          path: ${{ runner.temp }}/evidence

@@ -8,7 +8,7 @@
 # Usage: nemoclaw/export_transcripts.sh <sandbox> <out.jsonl.gz>
 set -euo pipefail
 SB=${1:?sandbox name}; OUT=${2:?output file}
-export PATH=/root/.local/bin:$PATH
+export PATH=$HOME/.local/bin:/root/.local/bin:$PATH
 command -v zstd > /dev/null || { echo "zstd is needed on the host"; exit 1; }
 IN_BOX='
 import base64, json, sqlite3

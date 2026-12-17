@@ -1,0 +1,34 @@
+  ✓  npm configured for user-local installs (~/.npm-global)
+  [1/8] Preflight checks
+  ✓ Docker daemon: server 28.0.4
+  ✓ Docker can start bridge containers
+  ✓ Docker container DNS resolution works
+  ✓ Container runtime: docker
+  ✓ Container runtime resources: 4 vCPU / 15.6 GiB
+  ✓ openshell CLI: openshell 0.0.116
+  ✓ Port 8080 available (OpenShell gateway)
+  ✓ Memory OK: 15983 MB RAM + 3071 MB swap
+  [2/8] Starting OpenShell gateway
+  Starting OpenShell gateway via managed service...
+  ✓ OpenShell gateway managed service is healthy
+  [3/8] Configuring inference provider
+  [3/8] Configuring inference provider
+  ✓ Using Ollama on localhost:11434 (proxy on :11435)
+  ✓ Using Ollama runtime context length: 65536 tokens
+  [4/8] Setting up inference provider
+  ✓ Inference route set: ollama-local / nemotron-3.5-bolt:e2b
+  [5/8] Messaging channels
+  [6/8] Creating sandbox
+✓ Updated provider nemoclaw-local-v1-c9fd0eb7f00701062a7669d1
+  ✓ Applied the managed startup profile
+  ✓ Committed managed startup shared state
+  ✓ Released the managed startup hold
+  ✓ Revalidated the managed startup sandbox identity
+  ✓ Sandbox 'bolt-claw' created
+  [7/8] Setting up OpenClaw inside sandbox
+  [8/8] Policy presets
+  ✓ Native local inference responds inside the sandbox
+  ✓ Deployment verified — gateway, dashboard, and inference route are healthy.
+  OpenClaw is ready
+[INFO]  === Installation complete ===
+  NemoClaw  (230s)
