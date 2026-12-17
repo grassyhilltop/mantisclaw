@@ -231,14 +231,26 @@ def status(u, tok=None):
     try: return urllib.request.urlopen(urllib.request.Request(u, headers={"Authorization": "Bearer " + tok} if tok else {}), timeout=20).status
     except urllib.error.HTTPError as e: return e.code
     except Exception: return 0
-for _ in range(40):
-    if status(URL + "/health") == 200: break
-    time.sleep(2)
-a, b = status(URL + "/mantis/info"), status(URL + "/mantis/info", TOKEN)
-done("start the server and the tunnel", t)
-print(f"without the token: HTTP {a}   with the token: HTTP {b}")
+def via_tunnel(path):
+    # A brand-new tunnel address is often unknown to this VM's DNS for a minute, and a "not found" asked too early is
+    # then remembered. So ask Cloudflare's resolver directly (DNS over HTTPS), and plain DNS only if curl cannot.
+    for doh in ("--doh-url https://1.1.1.1/dns-query", ""):
+        code = sh(f"curl -s -m 15 -o /dev/null -w '%{{http_code}}' {doh} {URL}{path}").stdout.strip()
+        if code not in ("", "000"): return int(code)
+    return 0
+a, b = status("http://127.0.0.1:8765/mantis/info"), status("http://127.0.0.1:8765/mantis/info", TOKEN)
+print(f"on this VM: without the token HTTP {a}   with the token HTTP {b}")
 assert (a, b) == (401, 200), "FAIL: the server must refuse a request without the token and answer one with it; no link is printed"
-print("PASS")
+for _ in range(30):
+    h = via_tunnel("/health")
+    if h == 200: break
+    time.sleep(2)
+p = via_tunnel("/mantis/info")
+done("start the server and the tunnel", t)
+print(f"through the tunnel: /health HTTP {h}   /mantis/info without the token HTTP {p}")
+if (h, p) == (200, 401): print("PASS")
+else: print("WARNING: this VM cannot reach its own tunnel yet (a new address takes a moment to spread). The link below "
+            "usually works anyway; if the page cannot connect, wait a minute and run this cell again (same link).")
 TOTAL = time.time() - T0
 print(f"\n=== Time to agent: {TOTAL:.0f} s from the first cell ===")
 for k, v in STEPS.items(): print(f"  {v:7.1f} s  {k}")
