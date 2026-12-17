@@ -349,7 +349,11 @@ def mcp(req):
     if method == "ping":
         return ok({})
     if method == "tools/list":
-        return ok({"tools": MCP_TOOLS})
+        # One flat tool per page action (small models call these far more reliably than a nested "do" tool, and an
+        # operator can deny single actions by name at the OpenShell layer), plus the two general tools.
+        per_action = [{"name": tl["function"]["name"], "description": tl["function"]["description"] or "A control on the camera page.",
+                       "inputSchema": tl["function"]["parameters"]} for tl in tools_from_manifest(PAGE["manifest"])] if page_online() else []
+        return ok({"tools": MCP_TOOLS + [x for x in per_action if x["name"] not in ("mantis_actions", "mantis_do")]})
     if method == "tools/call":
         name, args = params.get("name"), params.get("arguments") or {}
         STATS["mcp"] = STATS.get("mcp", 0) + 1
@@ -357,8 +361,18 @@ def mcp(req):
             text = json.dumps({"page_connected": page_online(), "actions": PAGE["manifest"].get("actions", []), "state": PAGE["state"]})
             return ok({"content": [{"type": "text", "text": text}], "isError": False})
         if name == "mantis_do":
-            is_err, text = mcp_do(str(args.get("action", "")), args.get("args"))
+            inner = args.get("args")
+            if isinstance(inner, str):                   # some models send the arguments as a JSON string
+                try:
+                    inner = json.loads(inner)
+                except ValueError:
+                    inner = None
+            is_err, text = mcp_do(str(args.get("action", "")), inner)
             log("mcp do", args.get("action"), "->", text[:80])
+            return ok({"content": [{"type": "text", "text": text}], "isError": is_err})
+        if isinstance(name, str) and name:               # a page action called directly by its own name
+            is_err, text = mcp_do(name, args)
+            log("mcp", name, "->", text[:80])
             return ok({"content": [{"type": "text", "text": text}], "isError": is_err})
         return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "unknown tool"}}
     if mid is None:
