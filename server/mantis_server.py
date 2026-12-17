@@ -50,6 +50,8 @@ ap.add_argument("--ollama", default="http://127.0.0.1:11434")
 ap.add_argument("--model", default="nemotron-3.5-bolt:e2b", help="Ollama tag for /mantis/chat")
 ap.add_argument("--vision-model", default="", help="Ollama tag for /mantis/look (default: --model if it accepts images)")
 ap.add_argument("--num-ctx", type=int, default=8192)
+ap.add_argument("--draft", type=int, default=-1, help="speculative-decoding draft tokens (draft_num_predict); 0 turns the "
+                "drafter off, which is faster on older GPUs such as the T4; -1 keeps the model's own default")
 ap.add_argument("--detector", default="none", help="none, or an Ultralytics model name such as yolo26n.pt")
 ap.add_argument("--detector-backend", default="auto", choices=["auto", "torch", "tensorrt"])
 ap.add_argument("--policy", default=os.path.join(ROOT, "policy", "mantis_policy.json"))
@@ -72,8 +74,15 @@ SYSTEM = """You are Mantis, the controller of a live camera-perception page. You
 given; each tool is one control on the page. Rules:
 - If the request maps to a tool, call it (several calls are fine when the user asks for several things).
 - If no tool can do what is asked, do not call anything: say in one short sentence that it is outside what you can do here.
-- Never invent tools, links, files or settings. Use the current page state below to decide.
+- Never invent tools, links, files or settings. The current page state comes with each request; use it to decide.
 - Keep any reply to one short sentence. Do not explain the tools."""
+
+
+def options(num_predict):
+    o = {"num_ctx": A.num_ctx, "temperature": 0.2, "num_predict": num_predict}
+    if A.draft >= 0:
+        o["draft_num_predict"] = A.draft
+    return o
 
 
 def log(*a):
@@ -173,17 +182,18 @@ def chat(req):
     if FAKE_LLM:
         reply, calls, timing = fake_llm(text, manifest)
     else:
-        sys_msg = SYSTEM + "\n\nCurrent page state: " + json.dumps(state)[:6000]
-        msgs = [{"role": "system", "content": sys_msg}]
+        # The system text and the tools never change between turns, so the model server keeps them cached and only
+        # reads the new words; the page state rides with the user's message for that reason.
+        msgs = [{"role": "system", "content": SYSTEM}]
         for h in (req.get("history") or [])[-6:]:
             if h.get("role") in ("user", "assistant") and isinstance(h.get("content"), str):
                 msgs.append({"role": h["role"], "content": h["content"][:1000]})
-        user = {"role": "user", "content": text}
+        user = {"role": "user", "content": "Page state: " + json.dumps(state)[:4000] + "\n\nRequest: " + text}
         if req.get("image_b64") and "vision" in model_caps(A.model):
             user["images"] = [req["image_b64"]]
         msgs.append(user)
         body = {"model": A.model, "stream": False, "think": False, "messages": msgs, "tools": tools_from_manifest(manifest),
-                "keep_alive": -1, "options": {"num_ctx": A.num_ctx, "temperature": 0.2, "num_predict": 300}}
+                "keep_alive": -1, "options": options(300)}
         d = ollama("/api/chat", body)
         msg = d.get("message", {})
         reply = (msg.get("content") or "").strip()
@@ -358,7 +368,7 @@ def look(req):
     q = str(req.get("question") or "Describe what the camera sees in one sentence.")[:500]
     d = ollama("/api/chat", {"model": tag, "stream": False, "think": False, "keep_alive": -1,
                              "messages": [{"role": "user", "content": q, "images": [req.get("image_b64", "")]}],
-                             "options": {"num_ctx": A.num_ctx, "temperature": 0.2, "num_predict": 120}})
+                             "options": options(120)})
     return 200, {"answer": (d.get("message", {}).get("content") or "").strip(), "model": tag,
                  "ms": round(d.get("total_duration", 0) / 1e6),
                  "tokens_per_s": round(d.get("eval_count", 0) / max(d.get("eval_duration", 1), 1) * 1e9, 1)}
