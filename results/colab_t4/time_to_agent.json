@@ -48,5 +48,49 @@
   }
  ],
  "warm_reload_s": 3.6,
- "note": "The first load of a model on a fresh GPU compiles CUDA kernels (about 125 to 150 s on a T4); the prebuilt kernel cache removes that. A second load on the same VM took 3.6 s."
+ "note": "The first load of a model on a fresh GPU compiles CUDA kernels (about 125 to 150 s on a T4); the prebuilt kernel cache removes that. A second load on the same VM took 3.6 s.",
+ "later_runs": [
+  {
+   "utc": "2026-12-17T06:02Z",
+   "time_to_agent_s": 107,
+   "log": "notebook_run_fresh_t4_2.log"
+  },
+  {
+   "utc": "2026-12-17T08:13Z",
+   "time_to_agent_s": 98,
+   "log": "notebook_run_fresh_t4_3.log"
+  },
+  {
+   "utc": "2026-12-17T09:24Z",
+   "time_to_agent_s": 102,
+   "log": "notebook_run_fresh_t4_4.log"
+  },
+  {
+   "utc": "2026-12-17T10:58Z",
+   "time_to_agent_s": 94,
+   "log": "notebook_run_fresh_t4_5.log",
+   "steps_s": {
+    "fetch MantisClaw and build the guard": 10.7,
+    "install and start Ollama": 31.5,
+    "download the model": 43.8,
+    "load the model onto the GPU": 5.6,
+    "start the server and the tunnel": 2.3
+   },
+   "after_agent_s": {
+    "download the vision model": 83.3,
+    "install Ultralytics": 5.6,
+    "load the vision model onto the GPU": 40.7,
+    "control model back in place": 30.8,
+    "detector on TensorRT (prebuilt engine)": 226.3
+   },
+   "selftest": {
+    "passed": 30,
+    "total": 32,
+    "median_wall_s": 0.23,
+    "median_tokens_per_s": 84.0,
+    "model": "nemotron-3.5-bolt:e2b"
+   },
+   "note": "after the review fixes; self-test is the 32-request eval with the page's 18 actions; the VM released itself after 15 idle minutes (IDLE_MIN=15 for this run) with a sandbox still attached over MCP"
+  }
+ ]
 }

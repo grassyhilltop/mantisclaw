@@ -7,12 +7,17 @@ set -uo pipefail
 SB=${1:?sandbox name}; OUT=${2:?output file}; HERE="$(cd "$(dirname "$0")" && pwd)"
 export PATH=$HOME/.local/bin:/root/.local/bin:$PATH NEMOCLAW_DISABLE_TELEMETRY=1 NEMOCLAW_NO_POLICY_HINT=1
 pass=0; fail=0
-inbox() { timeout 120 nemoclaw "$SB" exec -- sh -c "$1" < /dev/null 2>&1 | grep -v -E 'ExperimentalWarning|trace-warnings|OCSF JSON audit' | tr '\n' ' ' | cut -c1-110; }
+inbox() { timeout 120 nemoclaw "$SB" exec -- sh -c "$1" < /dev/null 2>&1 | grep -v -E 'ExperimentalWarning|trace-warnings|OCSF JSON audit' | tr '\n' ' '; }
+# What a refusal looks like: an error from the kernel (Landlock, seccomp, permissions) or a 403 from OpenShell's proxy.
+# Anything else that is not "allowed" (a timeout, an exec error, no output) is "unclear" and fails the check.
+DENIED='403|Forbidden|Unauthorized|[Pp]ermission denied|[Oo]peration not permitted|not permitted by policy|blocked by deny rule|policy_denied|EACCES|EPERM|Read-only file system'
 # check <layer> <what> <expected: allowed|denied> <regex that means "allowed"> <command>
 check() {
   local layer=$1 what=$2 want=$3 okre=$4 cmd=$5 got out
-  out=$(inbox "$cmd"); if echo "$out" | grep -qE "$okre"; then got=allowed; else got=denied; fi
+  out=$(inbox "$cmd")
+  if echo "$out" | grep -qE "$okre"; then got=allowed; elif echo "$out" | grep -qE "$DENIED"; then got=denied; else got=unclear; fi
   if [ "$got" = "$want" ]; then r=PASS; pass=$((pass + 1)); else r=FAIL; fail=$((fail + 1)); fi
+  out=${out:0:110}
   printf '| %s | %s | `%s` | %s | %s | %s | `%s` |\n' "$layer" "$what" "$cmd" "$want" "$got" "$r" "${out//|//}" >> "$OUT"
 }
 {

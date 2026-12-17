@@ -407,7 +407,7 @@ nemoclaw mantis agent --agent main -m "Using the mantis tools, turn the depth ma
 python3 -m pytest -q tests/                       # 83: 64 guard cases (C++ and Python must agree), 7 on history, 12 on the server's routes
 tests/e2e/run.sh                                  # 325 checks: the page in a real browser against a stand-in server (about 12 minutes)
 python3 tests/eval_commands.py <server> <token file> tests/fasteyes_manifest.json tests/fasteyes_cases.json
-node tests/live/live_page.js <page> <server> <token file> <out folder> [camera.mjpeg]   # the real page against a real GPU server
+node tests/live/live_page.js <page> <server> <token file> <out folder> [camera.mjpeg]   # the real page against a real GPU server; PASS or FAIL
 ```
 
 The command eval sends 32 spoken-style requests with the real page's 18 actions. Bolt E2B on a T4 got **30 of 32**,
