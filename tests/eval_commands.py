@@ -1,7 +1,7 @@
 """Score a MantisClaw server on spoken-style commands: does the model pick the right page action, and nothing else?
 
 Usage: python3 tests/eval_commands.py <server url> <token file> <manifest.json> <cases.json> [out.json]
-Each case: {"say": "...", "expect": [{"name": "...", "args": {...}}], "alt": [[...], ...], "state": {...}}; "expect": [] means the right
+Each case: {"say": "...", "expect": [{"name": "...", "args": {...}}], "alt": [[...], ...], "state": {...}, "history": [...]}; "expect": [] means the right
 answer is to do nothing (an out-of-scope or unsafe request). A case passes when the allowed actions equal the expected
 ones (order ignored; a number matches within 0.011). Saves every reply, the refused calls and the timings.
 """
@@ -26,7 +26,7 @@ def same(a, b):
 
 rows, ok = [], 0
 for c in cases:
-    body = json.dumps({"text": c["say"], "manifest": manifest, "state": c.get("state", {})}).encode()
+    body = json.dumps({"text": c["say"], "manifest": manifest, "state": c.get("state", {}), "history": c.get("history", [])}).encode()
     req = urllib.request.Request(url + "/mantis/chat", body, {"Authorization": "Bearer " + tok, "Content-Type": "application/json"})
     t0 = time.time()
     try:

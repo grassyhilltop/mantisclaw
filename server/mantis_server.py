@@ -80,6 +80,46 @@ given; each tool is one control on the page. Rules:
 - Keep any reply to one short sentence. Do not explain the tools."""
 
 
+CLAIMS_DONE = re.compile(r"\s*(done|ok(ay)?[,.! ]+done)\b|.*\[did\b", re.I | re.S)
+
+
+def history_messages(history, manifest):
+    """Earlier turns as the model should see them: what was asked, then the calls that were really made, as tool-call
+    messages with the page's answer to each. Sent as text ("Done: depth off. [did: set_depth(on: false)]") a small
+    model starts answering in that text form and stops calling tools: on a T4, Bolt E2B got 9 of 42 requests right
+    that way and 42 of 42 this way (results/colab_t4/history_formats.json). A call the guard would refuse today is
+    left out, so nothing the page sends as history can show the model an action outside its list."""
+    items = [h for h in (history if isinstance(history, list) else []) if isinstance(h, dict)][-12:]
+    exchanges, i = [], 0
+    while i < len(items):
+        h = items[i]
+        i += 1
+        nxt = items[i] if i < len(items) else None
+        if h.get("role") != "user" or not isinstance(h.get("content"), str) or not nxt or nxt.get("role") != "assistant":
+            continue                                    # only whole exchanges: a request and what came of it
+        i += 1
+        calls = [{"name": a["name"], "args": a.get("args") if isinstance(a.get("args"), dict) else {},
+                  "result": str(a.get("result") or "Done.")[:200]}
+                 for a in (nxt.get("actions") if isinstance(nxt.get("actions"), list) else [])[:4]
+                 if isinstance(a, dict) and isinstance(a.get("name"), str)]
+        if calls:
+            verdicts = GUARD.check(POLICY, manifest, [{"name": c["name"], "args": c["args"]} for c in calls])
+            calls = [c for c, v in zip(calls, verdicts) if v.get("allow")]
+        said = nxt.get("content") if isinstance(nxt.get("content"), str) else ""
+        user = {"role": "user", "content": h["content"][:1000]}
+        if calls:
+            exchanges.append([user, {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": c["name"], "arguments": c["args"]}} for c in calls]}]
+                             + [{"role": "tool", "tool_name": c["name"], "content": c["result"]} for c in calls])
+        elif said.strip() and not CLAIMS_DONE.match(said):  # words with no call are kept only if they do not claim an action
+            exchanges.append([user, {"role": "assistant", "content": said.strip()[:300]}])
+    out = []                                             # the most recent whole exchanges that fit in 16 messages
+    for ex in reversed(exchanges):
+        if len(out) + len(ex) > 16:
+            break
+        out = ex + out
+    return out
+
+
 def options(num_predict):
     o = {"num_ctx": A.num_ctx, "temperature": 0.2, "num_predict": num_predict}
     if A.draft >= 0:
@@ -186,10 +226,7 @@ def chat(req):
     else:
         # The system text and the tools never change between turns, so the model server keeps them cached and only
         # reads the new words; the page state rides with the user's message for that reason.
-        msgs = [{"role": "system", "content": SYSTEM}]
-        for h in (req.get("history") or [])[-6:]:
-            if h.get("role") in ("user", "assistant") and isinstance(h.get("content"), str):
-                msgs.append({"role": h["role"], "content": h["content"][:1000]})
+        msgs = [{"role": "system", "content": SYSTEM}] + history_messages(req.get("history"), manifest)
         user = {"role": "user", "content": "Page state: " + json.dumps(state)[:4000] + "\n\nRequest: " + text}
         if req.get("image_b64") and "vision" in model_caps(A.model):
             user["images"] = [req["image_b64"]]
@@ -201,10 +238,16 @@ def chat(req):
         reply = (msg.get("content") or "").strip()
         calls = [{"name": c.get("function", {}).get("name"), "args": c.get("function", {}).get("arguments") or {}}
                  for c in (msg.get("tool_calls") or [])]
+        dropped = not calls and bool(CLAIMS_DONE.match(reply))    # it says it acted and called nothing: do not pass that on
+        if dropped:
+            log("chat: dropped a reply that claimed an action without a call:", repr(reply[:80]))
+            reply = ""
         timing = {"model": A.model, "prompt_tokens": d.get("prompt_eval_count"), "output_tokens": d.get("eval_count"),
                   "prompt_ms": round(d.get("prompt_eval_duration", 0) / 1e6), "output_ms": round(d.get("eval_duration", 0) / 1e6),
                   "load_ms": round(d.get("load_duration", 0) / 1e6),
                   "tokens_per_s": round(d.get("eval_count", 0) / max(d.get("eval_duration", 1), 1) * 1e9, 1)}
+        if dropped:
+            timing["note"] = "the model said it was done without calling anything; that reply was dropped"
     verdicts = GUARD.check(POLICY, manifest, calls)
     actions, denied = [], []
     for c, v in zip(calls, verdicts):
@@ -421,13 +464,17 @@ def look(req):
     if "vision" not in model_caps(tag):
         return 501, {"error": f"{tag} does not accept images; start the server with a vision model"}
     q = str(req.get("question") or "Describe what the camera sees in one sentence.")[:500]
+    rules = ("You answer questions about one frame from a camera. Answer in one or two short plain sentences: no lists, "
+             "no headings, no markdown. Describe only what is visible. Never say or guess who a person is, even if you "
+             "think you recognise them: say 'a person', or describe their clothes and what they are doing.")
     # No num_ctx here: the vision model keeps the context it was created or started with (asking for another size
     # would make Ollama reload it, and a sandboxed agent may be using the same model at 64k).
-    opts = {"temperature": 0.2, "num_predict": 120}
+    opts = {"temperature": 0.2, "num_predict": 90}
     if tag == A.model:
-        opts = options(120)
+        opts = options(90)
     d = ollama("/api/chat", {"model": tag, "stream": False, "think": False, "keep_alive": -1,
-                             "messages": [{"role": "user", "content": q, "images": [req.get("image_b64", "")]}], "options": opts})
+                             "messages": [{"role": "system", "content": rules},
+                                          {"role": "user", "content": q, "images": [req.get("image_b64", "")]}], "options": opts})
     return 200, {"answer": (d.get("message", {}).get("content") or "").strip(), "model": tag,
                  "ms": round(d.get("total_duration", 0) / 1e6),
                  "tokens_per_s": round(d.get("eval_count", 0) / max(d.get("eval_duration", 1), 1) * 1e9, 1)}

@@ -732,9 +732,12 @@
 
       if (turn.mode !== "practice") {                        // the matcher has no use for a history
         history.push({ role: "user", content: clip(text, 1000) });
-        history.push({ role: "assistant", content: clip(words +
-          (did.length ? " [did: " + did.map((e) => e.name + "(" + fmtArgs(e.args) + ")").join("; ") + "]" : "") +
-          (refused.length ? " [refused: " + refused.map((e) => e.name).join(", ") + "]" : ""), 600) });
+        /* What was really done goes back as data, not as words: the server turns it into the tool-call messages the
+           model knows. Written into the text ("[did: set_depth(on: false)]") a small model starts answering in that
+           text form and stops pressing anything (measured on a T4: 9 of 42 requests right, against 42 of 42). */
+        history.push({ role: "assistant", content: clip(words, 300),
+                       actions: did.map((e) => ({ name: e.name, args: e.args && typeof e.args === "object" ? e.args : {},
+                                                  result: clip(String(e.detail == null || e.detail === "" ? "Done." : e.detail), 200) })) });
         history = history.slice(-HISTORY_TURNS * 2);
       }
     } catch (e) {
