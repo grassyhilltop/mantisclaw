@@ -337,12 +337,11 @@ class Detector:
         """Move to TensorRT if asked and possible. Returns what happened, for the log and /mantis/info."""
         if not self.cuda or self.want == "torch" or self.backend == "tensorrt-fp16":
             return "not needed"
-        if os.path.exists(self.engine):
-            if not self.tensorrt_ready() and A.tensorrt_pip:
-                subprocess.run([sys.executable, "-m", "pip", "-q", "install", A.tensorrt_pip], capture_output=True, timeout=1800)
-            if self.tensorrt_ready():
-                self.use_engine(self.engine)
-                return "prebuilt engine"
+        if not self.tensorrt_ready() and A.tensorrt_pip:     # the version asked for, not the one Ultralytics would pick
+            subprocess.run([sys.executable, "-m", "pip", "-q", "install", A.tensorrt_pip], capture_output=True, timeout=1800)
+        if os.path.exists(self.engine) and self.tensorrt_ready():
+            self.use_engine(self.engine)
+            return "prebuilt engine"
         m = self.YOLO(self.weights)
         try:
             built = m.export(format="engine", quantize=16, imgsz=640, verbose=False)   # FP16; installs TensorRT if missing

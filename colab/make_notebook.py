@@ -56,6 +56,11 @@ took about two minutes on a T4, and TensorRT spends about five minutes building 
 depend only on the GPU model and the software versions, so this notebook downloads them ready-made (made on a Colab T4,
 checked by SHA-256) when the VM matches, and builds them itself when it does not.
 
+**Tested versions.** The notebook installs the versions it was tested with (Ollama 0.40.23, cloudflared 2026.12.1,
+Ultralytics 8.4.244, TensorRT 11.5.0.63) and checks the SHA-256 of each program it downloads before using it (TensorRT
+by its version). If a file no longer matches, the step stops and says so; set `LATEST = True` in step 1 to take
+whatever is current instead.
+
 **What the agent can do.** Only what the page offers: each control on the page is one action, and the guard refuses
 anything else (a link, a download, a shell command, an action the page does not list, a value out of range). The model
 gets no shell, browser or network tool. This is an allowlist enforced by the server, not a kernel sandbox: a Colab VM
@@ -77,8 +82,18 @@ CAP_MIN = {A.cap_min}                        # the VM releases itself this many 
 IDLE_MIN = {A.idle_min}                        # ... or after this many minutes without a command, a detection frame or an MCP call
                                      # (an open page alone does not count)
 CTX = 8192                           # context window: the agent's prompts are small, and a small window is faster to set up
+LATEST = False                       # True: take whatever is current instead of the tested versions, as before
 REF = "{A.ref}"
 ART = "https://raw.githubusercontent.com/grassyhilltop/mantisclaw/artifacts/t4"
+TESTED = {{                           # what this notebook was tested with (Colab T4, 17 December 2026): version, file, SHA-256
+    "ollama": ("0.40.23", "https://github.com/ollama/ollama/releases/download/v0.40.23/ollama-linux-amd64.tar.zst",
+               "fbf188459b018a528cfac8b6b0c084bf090999a4d68e7508d74cc714b30b5963"),   # the prebuilt kernel cache's version
+    "cloudflared": ("2026.12.1", "https://github.com/cloudflare/cloudflared/releases/download/2026.12.1/cloudflared-linux-amd64",
+                    "0b11d07d65a43a66da5f9a883a8defe8aa5da0d69b4cfcf461601cd32cbf7657"),
+    "ultralytics": ("8.4.244", "https://files.pythonhosted.org/packages/f9/8b/b24a4ea2288a748a96a877dc8fb01aa18f4b99d9bd5bbee9037d115b2686/"
+                    "ultralytics-8.4.244-py3-none-any.whl", "9db3832e0cfe2d0212a6bf518c2976c55cb760ee976d5a2ca415aa260f5552e5"),
+    "tensorrt": ("tensorrt-cu13==11.5.0.63", "", ""),   # by version only: NVIDIA's package fetches its own libraries
+}}
 
 import hashlib, json, os, re, subprocess, threading, time, urllib.request
 T0 = time.time(); STEPS = {{}}; BG = {{}}
@@ -87,6 +102,26 @@ def done(step, t):
     STEPS[step] = round(time.time() - t, 1); print(f"{{step}}: {{STEPS[step]}} s   (since start: {{time.time() - T0:.0f}} s)")
 def sh(cmd, **kw):
     return subprocess.run(cmd, shell=True, capture_output=True, text=True, **kw)
+def fetch(what, url, sha, out=None, cmd=None):
+    """Download url once, into the file out or into the shell command cmd, hashing it on the way, and stop if it is not
+    the tested file. Nothing downloaded runs before this check (cmd only unpacks it, into a directory of its own)."""
+    h, part = hashlib.sha256(), f"{{out}}.part"
+    unpack = subprocess.Popen(cmd, shell=True, stdin=subprocess.PIPE) if cmd else None
+    w = unpack.stdin if unpack else open(part, "wb")
+    with urllib.request.urlopen(url, timeout=60) as r:
+        for chunk in iter(lambda: r.read(1 << 20), b""):
+            h.update(chunk)
+            try: w.write(chunk)
+            except BrokenPipeError: pass         # the unpacking stopped: the checks below say why
+    try: w.close()
+    except BrokenPipeError: pass
+    rc = unpack.wait() if unpack else 0
+    if h.hexdigest() != sha:
+        if out: os.remove(part)
+        raise RuntimeError(f"{{what}}: {{url.rsplit('/', 1)[1]}} is not the tested file.\\n  expected SHA-256 {{sha}}\\n"
+                           f"  actual   SHA-256 {{h.hexdigest()}}\\nSet LATEST = True in step 1 to take the current version anyway.")
+    assert rc == 0, f"{{what}}: {{cmd}} failed"
+    if out: os.replace(part, out)
 if not os.path.exists("/content/.cap_armed"):
     subprocess.Popen(["bash", "-c", f"sleep {{CAP_MIN * 60}}; date -u; python3 -c 'from google.colab import runtime; runtime.unassign()'"],
                      start_new_session=True, stdout=open("/content/cap.log", "ab"), stderr=subprocess.STDOUT)   # what it did, for checking
@@ -100,14 +135,19 @@ need = 22900 if MODEL in ("nemotron-3.5-bolt", "nemotron-3.5-bolt:latest") else 
 if VISION_MODEL != "none": need = max(need, 11000)
 
 ZSTD = threading.Event()
-def tools():       # in the background: zstd, which both Ollama's installer and the kernel cache need (one apt run, not two at once)
+def tools():       # in the background: zstd, which both Ollama's download and the kernel cache need (one apt run, not two at once)
     if sh("command -v zstd").returncode != 0:
         sh("apt-get -o DPkg::Lock::Timeout=180 update -qq; apt-get -o DPkg::Lock::Timeout=180 install -y -qq zstd")
     ZSTD.set()
 
 def tunnel():      # in the background: a Cloudflare quick tunnel to the port the server will listen on
     if not os.path.exists("/usr/local/bin/cloudflared"):
-        sh("curl -fsSL -o /usr/local/bin/cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 && chmod +x /usr/local/bin/cloudflared")
+        if LATEST:
+            sh("curl -fsSL -o /usr/local/bin/cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 && chmod +x /usr/local/bin/cloudflared")
+        else:
+            try: fetch("cloudflared " + TESTED["cloudflared"][0], *TESTED["cloudflared"][1:], out="/usr/local/bin/cloudflared")
+            except Exception as e: BG["tunnel_err"] = str(e); return       # step 4 reports it
+            os.chmod("/usr/local/bin/cloudflared", 0o755)
     if sh("pgrep -x cloudflared").returncode != 0:
         open("/content/cloudflared.log", "w").close()
         subprocess.Popen(["cloudflared", "tunnel", "--no-autoupdate", "--url", "http://127.0.0.1:8765"], start_new_session=True,
@@ -121,6 +161,9 @@ def prebuilt():    # in the background: the ready-made kernel cache and detector
         BG["man"] = man if (man["gpu"], man["driver"]) == (name, drv) else None
         if man["gpu"] != name or man["driver"] != drv:
             BG["art_note"] = f"made for {{man['gpu']}} with driver {{man['driver']}}; this VM differs, so it will build its own"; return
+        made = (man.get("ollama"), (man.get("pip") or {{}}).get("tensorrt"))
+        if not LATEST and made != (TESTED["ollama"][0], TESTED["tensorrt"][0]):    # they only work with the versions they were made with
+            BG["art_note"] = f"made with Ollama {{made[0]}} and {{made[1]}}, not the tested versions installed here; this VM will build its own"; return
         os.makedirs("/content/art", exist_ok=True)
         for fname, meta in man["files"].items():
             data = b"".join(urllib.request.urlopen(f"{{ART}}/{{p}}", timeout=300).read() for p in meta["parts"])
@@ -163,14 +206,19 @@ the CUDA kernels already compiled (a first load of a few seconds instead of abou
 """),
     code(r'''
 t = time.time()
-for _ in range(140):           # the prebuilt files say which Ollama version they were made with; wait for that (their download times out at 30 s)
+for _ in range(140 if LATEST else 0):   # LATEST: the prebuilt files say which Ollama version they were made with; wait for that (their download times out at 30 s)
     if "man" in BG or "art_note" in BG or len(threads) < 2: break
     time.sleep(0.25)
-OLLAMA_VERSION = (BG.get("man") or {}).get("ollama", "")      # empty: the current release
+OLLAMA_VERSION = (BG.get("man") or {}).get("ollama", "") if LATEST else TESTED["ollama"][0]   # LATEST and empty: the current release
 ZSTD.wait(timeout=240)
 assert sh("command -v zstd").returncode == 0, "zstd could not be installed (apt): run this cell again"
 if sh("command -v ollama").returncode != 0:
-    subprocess.run("curl -fsSL https://ollama.com/install.sh | " + (f"OLLAMA_VERSION={OLLAMA_VERSION} " if OLLAMA_VERSION else "") + "sh > /content/ollama_install.log 2>&1", shell=True, check=True)
+    if LATEST:
+        subprocess.run("curl -fsSL https://ollama.com/install.sh | " + (f"OLLAMA_VERSION={OLLAMA_VERSION} " if OLLAMA_VERSION else "") + "sh > /content/ollama_install.log 2>&1", shell=True, check=True)
+    else:          # the file Ollama's installer fetches for this version, checked, then put where the installer puts it
+        new = "/usr/local/.ollama-new"; sh(f"rm -rf {new}; mkdir -p {new}")
+        fetch("Ollama " + OLLAMA_VERSION, *TESTED["ollama"][1:], cmd=f"zstd -dcq | tar -C {new} -xf -")
+        assert sh(f"rm -rf /usr/local/lib/ollama && mv {new}/lib/ollama /usr/local/lib/ && mv {new}/bin/ollama /usr/local/bin/ && rm -rf {new}").returncode == 0, "Ollama could not be put in place"
 if sh("curl -sf http://127.0.0.1:11434/api/version").returncode != 0:
     env = dict(os.environ, OLLAMA_HOST="127.0.0.1:11434", OLLAMA_KEEP_ALIVE="-1", OLLAMA_NUM_PARALLEL="1", OLLAMA_MAX_LOADED_MODELS="2",
                OLLAMA_FLASH_ATTENTION="1", OLLAMA_CONTEXT_LENGTH=str(CTX))
@@ -221,6 +269,7 @@ def start_server(detector, vision="", engine="", tensorrt_pip=""):
 
 assert start_server("none"), "the server did not start: see /content/mantis_server.log"
 threads[0].join(timeout=120)
+assert "tunnel_err" not in BG, "FAIL: " + BG.get("tunnel_err", "")
 URL = None
 for _ in range(90):
     m = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", open("/content/cloudflared.log").read()) if os.path.exists("/content/cloudflared.log") else None
@@ -287,8 +336,15 @@ if VISION_MODEL != "none":
 engine = trt_pip = ""
 if DETECTOR != "none":
     t = time.time()
-    pins = (BG.get("art") or {}).get("pip", {})    # the versions the prebuilt engine was made with; empty means "whatever is current"
-    sh("python3 -c 'import ultralytics' 2> /dev/null || pip -q install ultralytics" + ("==" + pins["ultralytics"] if pins.get("ultralytics") else "") + " > /content/pip_ultralytics.log 2>&1")
+    if LATEST:     # the versions the prebuilt engine was made with; empty means "whatever is current"
+        pins = (BG.get("art") or {}).get("pip", {})
+        sh("python3 -c 'import ultralytics' 2> /dev/null || pip -q install ultralytics" + ("==" + pins["ultralytics"] if pins.get("ultralytics") else "") + " > /content/pip_ultralytics.log 2>&1")
+    else:          # the tested versions (also the prebuilt engine's); the server installs this TensorRT whether or not it builds the engine
+        pins = {"tensorrt": TESTED["tensorrt"][0]}; trt_pip = pins["tensorrt"]
+        if sh("python3 -c 'import ultralytics'").returncode != 0:
+            whl = "/content/" + TESTED["ultralytics"][1].rsplit("/", 1)[1]
+            fetch("Ultralytics " + TESTED["ultralytics"][0], *TESTED["ultralytics"][1:], out=whl)
+            sh(f"pip -q install {whl} > /content/pip_ultralytics.log 2>&1")
     if pins.get("tensorrt") and os.path.exists("/content/art/" + DETECTOR.replace(".pt", ".engine")):
         engine, trt_pip = "/content/art/" + DETECTOR.replace(".pt", ".engine"), pins["tensorrt"]
     done("install Ultralytics", t)

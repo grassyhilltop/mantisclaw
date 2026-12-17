@@ -11,6 +11,8 @@
 #     tools/sandbox_up.sh https://example.trycloudflare.com arm_skill        # OpenShell itself refuses that action
 #   Denying any action also denies the general mantis_do tool, which can name any action inside its arguments.
 #   MODEL (default bolt-e4b-fast, the 64k-context alias the notebook makes), SANDBOX (default mantis).
+#   MANTIS_LATEST=1: install the current NemoClaw instead of the tested v0.0.148, whose installer is checked by SHA-256
+#   (nemoclaw/setup_container.sh does the install and reads it).
 # First run: installs NemoClaw and creates the sandbox (about 5 minutes). Later runs: points the same sandbox at the
 # new address, which changes with every Colab session (about 2 minutes).
 set -euo pipefail

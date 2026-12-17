@@ -15,6 +15,7 @@
 # The results go to results/nemoclaw/codespaces/<UTC time>/ and are pushed to their own branch,
 # codespace-results/<UTC time>, without touching your checkout. The token never goes into a file there.
 # A Codespace stops by itself after 30 idle minutes (GitHub's default); delete it on github.com/codespaces when done.
+# The install takes the tested versions, checked by SHA-256; MANTIS_LATEST=1 takes whatever is current instead.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 ADDR=${1:-}; ADDR=${ADDR%/}
