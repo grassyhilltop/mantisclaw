@@ -408,6 +408,12 @@ class H(BaseHTTPRequestHandler):
         got = self.headers.get("Authorization", "")
         return hmac.compare_digest(got.encode(), ("Bearer " + TOKEN).encode())
 
+    def do_DELETE(self):                                 # an MCP client ending its session: nothing to end here
+        log("http DELETE", self.path.split("?")[0])
+        if not self.authed():
+            return self.send_json(401, {"error": "missing or wrong token"})
+        return self.send_json(405 if self.path.split("?")[0] != "/mcp" else 200, {})
+
     def do_OPTIONS(self):
         self.send_response(204)
         self.cors()
@@ -446,8 +452,14 @@ class H(BaseHTTPRequestHandler):
             return self.send_json(200, {"events": out})
         if path.startswith("/v1/"):
             return self.passthrough(None)
-        if path == "/mcp":
-            return self.send_json(405, {"error": "this MCP endpoint answers POST only"})
+        if path == "/mcp":                               # no server-to-client stream is offered (allowed by the MCP spec)
+            log("mcp GET", self.headers.get("Accept", ""))
+            self.send_response(405)
+            self.cors()
+            self.send_header("Allow", "POST, DELETE")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         return self.send_json(404, {"error": "not found"})
 
     def passthrough(self, body):
@@ -491,6 +503,7 @@ class H(BaseHTTPRequestHandler):
         try:
             if path == "/mcp":
                 msg = json.loads(body)
+                log("mcp POST", [m.get("method") for m in (msg if isinstance(msg, list) else [msg])], "accept", self.headers.get("Accept", "")[:60])
                 if isinstance(msg, list):
                     out = [r for r in (mcp(m) for m in msg) if r is not None]
                 else:
