@@ -9,6 +9,8 @@ script measures the alternatives on a running MantisClaw server, through its mod
 
 Formats of the earlier turns:  none | text_did (what the page sent) | plain (the words only) |
                                tool_calls (real tool-call and tool-result messages) | tool_calls_said (the same, then the words)
+                               native (the server's own path: POST /mantis/chat with the page's history; base prompt only)
+    [reps] [only]: only = comma-separated prompt:format cells, for example base:native
 Prompts:  base (the server's system text) | strict (base plus: call the tool even if the page is already in that state;
           never write a call as text)
 Requests: ones the page is already in the state for, ones that change something, ones nothing can do, and follow-ups
@@ -124,7 +126,23 @@ def history(fmt, turns):
     return msgs
 
 
+def ask_native(turns, text, state):
+    """The server's own path: POST /mantis/chat with the history the page sends (what was done, as data)."""
+    hist = []
+    for asked, (name, args), result, words in turns:
+        hist += [{"role": "user", "content": asked}, {"role": "assistant", "content": words, "actions": [{"name": name, "args": args, "result": result}]}]
+    body = {"text": text, "manifest": MAN, "state": state, "history": hist}
+    req = urllib.request.Request(url.rstrip("/") + "/mantis/chat", json.dumps(body).encode(),
+                                 {"Content-Type": "application/json", "Authorization": "Bearer " + TOKEN})
+    t = time.time()
+    d = json.load(urllib.request.urlopen(req, timeout=180))
+    calls = [(a["name"], a.get("args") or {}) for a in d.get("actions", [])] + [(a["name"], a.get("args") or {}) for a in d.get("denied", [])]
+    return calls, (d.get("reply") or "").strip(), round(time.time() - t, 3), {"prompt_tokens": (d.get("timing") or {}).get("prompt_tokens")}
+
+
 def ask(prompt, fmt, turns, text, state):
+    if fmt == "native":
+        return ask_native(turns, text, state)
     msgs = [{"role": "system", "content": PROMPTS[prompt]}] + history(fmt, turns)
     msgs.append({"role": "user", "content": "Page state: " + json.dumps(state) + "\n\nRequest: " + text})
     body = {"model": MODEL, "messages": msgs, "tools": TOOLS, "temperature": 0.2, "max_tokens": 300, "reasoning_effort": "none"}
@@ -143,9 +161,14 @@ def ask(prompt, fmt, turns, text, state):
     return calls, (m.get("content") or "").strip(), round(time.time() - t, 3), d.get("usage", {})
 
 
+ONLY = sys.argv[6].split(",") if len(sys.argv) > 6 else None          # e.g. "base:native" to run one cell
 rows, table = [], {}
 for prompt in PROMPTS:
-    for fmt in ("none", "text_did", "plain", "tool_calls", "tool_calls_said"):
+    for fmt in ("none", "text_did", "plain", "tool_calls", "tool_calls_said", "native"):
+        if fmt == "native" and prompt != "base":
+            continue                                                       # the server always uses its own system text
+        if ONLY and f"{prompt}:{fmt}" not in ONLY:
+            continue
         for kind, turns, text, delta, right in PROBES:
             state = dict(STATE, **delta)
             for rep in range(REPS):
