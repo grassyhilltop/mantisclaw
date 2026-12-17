@@ -272,6 +272,10 @@ if vision_tag:   # load it now so the first "what do you see?" does not wait
     body = {"model": vision_tag, "stream": False, "think": False, "keep_alive": -1, "options": {"num_predict": 8}, "messages": [{"role": "user", "content": "Say OK."}]}
     json.load(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:11434/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"}), timeout=1200))
     done("load the vision model onto the GPU", t)
+    t = time.time()   # Ollama may have set the control model aside to make room while loading; bring it back now, not on your first command
+    body = {"model": MODEL, "stream": False, "think": False, "keep_alive": -1, "options": {"num_ctx": CTX, "num_predict": 4}, "messages": [{"role": "user", "content": "Say OK."}]}
+    json.load(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:11434/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"}), timeout=900))
+    done("control model back in place", t)
 info = {}
 if DETECTOR != "none":
     t = time.time()
