@@ -19,6 +19,23 @@ page shows every refusal.
 | **Put a real NemoClaw sandbox in front** | `tools/sandbox_up.sh <address>` on any machine with Docker, or [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/grassyhilltop/mantisclaw?quickstart=1) (not yet tried in a Codespace) |
 | **Proof NemoClaw installs unattended** | [![sandbox](https://github.com/grassyhilltop/mantisclaw/actions/workflows/sandbox.yml/badge.svg)](https://github.com/grassyhilltop/mantisclaw/actions/workflows/sandbox.yml) NemoClaw + OpenShell on a stock GitHub machine, 25 of 25 policy checks (Balanced tier, a local model, no MCP: not the MantisClaw sandbox itself) |
 
+### Key numbers
+
+All measured on Colab GPUs on 16 and 17 December 2026; details and files in the sections below.
+
+| What | Colab T4 (16 GB, Turing) | Colab L4 (24 GB, Ada) |
+|---|---|---|
+| **Time to agent**: empty VM to the link that connects the page | **94 to 127 s** (5 runs) | 244 s (1 run; no prebuilt kernel cache for the L4 yet) |
+| **One spoken command** with NVIDIA Nemotron 3.5 Bolt E2B (4 GB, text only) | **0.22 to 0.32 s**, 70 to 92 tokens/s | 0.15 s, 115 tokens/s |
+| Bolt E4B (7.5 GB, sees pictures): one command | 0.51 s, 48 tokens/s (drafter off) | 0.28 s, 86 tokens/s (drafter on) |
+| Bolt E4B: "what do you see?" about a camera frame | 0.65 to 1.1 s | |
+| Bolt 74B-A9B (22 GB): one command | does not fit | 1.47 s, 33 tokens/s |
+| **Detector** YOLO26n-pose, TensorRT FP16 (Fast Eyes in Chrome on an Apple M5 Max: 8.6 ms) | 2.6 ms on the GPU, 6.9 ms whole call | 0.81 ms, 4.1 ms whole call |
+| Detector frames through the Colab tunnel, three in flight | about 16 a second (each round trip about 170 ms, of which the GPU 9 ms) | |
+| Command eval: 32 spoken-style requests, the page's 18 actions | 30 of 32 (E2B) | |
+| **Sandboxed agent** (OpenClaw in NemoClaw / OpenShell, model on the T4): one request | 27 to 136 s (several model turns each) | |
+| NemoClaw + OpenShell install, unattended, no GPU | 295 s on a stock GitHub machine, 25 of 25 policy checks | |
+
 <p align="center"><img src="docs/img/live-sandbox-drives-page.jpg" alt="The MantisClaw page with a live camera picture: a cursor labelled openclaw-bundle-mcp via MCP sets the confidence slider to 0.8" width="900"></p>
 
 *The real thing, 17 December 2026. An OpenClaw agent inside an NVIDIA NemoClaw sandbox, its model on a Colab T4, sets
