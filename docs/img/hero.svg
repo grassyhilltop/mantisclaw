@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 520" width="1280" height="520" role="img" aria-labelledby="t d">
+  <title id="t">MantisClaw: a camera page, an agent you can talk to, and a guard in between</title>
+  <desc id="d">Left: a camera view with detection boxes and the agent's cursor. Middle: the guard that lets through only the page's own actions. Right: an NVIDIA GPU serving the Nemotron model and the detector.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0d1512"/><stop offset="1" stop-color="#12231b"/></linearGradient>
+    <linearGradient id="gr" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#3a9d5d"/><stop offset="1" stop-color="#76b900"/></linearGradient>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8fd6a6"/></marker>
+  </defs>
+  <rect width="1280" height="520" fill="url(#bg)"/>
+  <!-- wordmark -->
+  <g transform="translate(64 74)">
+    <!-- a mantis foreleg: two segments and a hooked claw -->
+    <path d="M4 44 L30 8 L62 20 L52 34" fill="none" stroke="url(#gr)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M30 8 l5 9 M40 12 l4 8 M50 16 l3 7" stroke="#76b900" stroke-width="3" stroke-linecap="round"/>
+    <text x="84" y="40" font-family="ui-sans-serif, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="46" font-weight="700" fill="#eaf6ee">MantisClaw</text>
+  </g>
+  <text x="64" y="150" font-family="ui-sans-serif, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="21" fill="#b9d3c2">An agent you can talk to that can only press the page's own controls,</text>
+  <text x="64" y="178" font-family="ui-sans-serif, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="21" fill="#b9d3c2">with NVIDIA Nemotron on a GPU you start in minutes.</text>
+
+  <!-- page -->
+  <g transform="translate(64 220)" font-family="ui-sans-serif, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif">
+    <rect width="420" height="250" rx="14" fill="#17261f" stroke="#2f4a3c" stroke-width="1.5"/>
+    <text x="18" y="30" font-size="15" font-weight="600" fill="#eaf6ee">The page: Fast Eyes camera perception</text>
+    <rect x="18" y="44" width="250" height="150" rx="8" fill="#0b120f" stroke="#2f4a3c"/>
+    <!-- a person box with a stick figure -->
+    <rect x="52" y="62" width="74" height="120" rx="4" fill="none" stroke="#f2c14e" stroke-width="2"/>
+    <circle cx="89" cy="84" r="11" fill="none" stroke="#f2c14e" stroke-width="2"/>
+    <path d="M89 95v42M89 108l-20 16M89 108l20 16M89 137l-14 34M89 137l14 34" stroke="#f2c14e" stroke-width="2" fill="none" stroke-linecap="round"/>
+    <text x="54" y="58" font-size="11" fill="#f2c14e">person 0.94</text>
+    <rect x="160" y="118" width="62" height="58" rx="4" fill="none" stroke="#5cc8ff" stroke-width="2"/>
+    <text x="162" y="114" font-size="11" fill="#5cc8ff">cup 0.81</text>
+    <!-- controls -->
+    <g font-size="12" fill="#b9d3c2">
+      <rect x="284" y="48" width="118" height="22" rx="11" fill="#22382d"/><circle cx="390" cy="59" r="8" fill="#3a9d5d"/><text x="294" y="63">Objects</text>
+      <rect x="284" y="78" width="118" height="22" rx="11" fill="#22382d"/><circle cx="296" cy="89" r="8" fill="#5a6f63"/><text x="312" y="93">Depth</text>
+      <rect x="284" y="108" width="118" height="22" rx="11" fill="#22382d"/><circle cx="390" cy="119" r="8" fill="#3a9d5d"/><text x="294" y="123">Hands</text>
+      <text x="284" y="152">Confidence</text><rect x="284" y="160" width="118" height="5" rx="2.5" fill="#22382d"/><circle cx="356" cy="162.5" r="7" fill="#3a9d5d"/>
+    </g>
+    <!-- agent cursor -->
+    <g transform="translate(300 84)">
+      <path d="M2 1l14 9.5-6.2 1.3L13 20l-3.4 1.4-3.2-8.2L2 17z" fill="#3a9d5d" stroke="#0b120f" stroke-width="0.8"/>
+      <rect x="-84" y="-18" width="78" height="20" rx="9" fill="#3a9d5d"/><text x="-76" y="-4" font-size="11" font-weight="600" fill="#fff">Mantis · AI</text>
+    </g>
+    <rect x="18" y="206" width="384" height="30" rx="15" fill="#0b120f" stroke="#2f4a3c"/>
+    <text x="34" y="226" font-size="13" fill="#eaf6ee">"turn the depth map off and find the cups"</text>
+  </g>
+
+  <!-- guard -->
+  <g transform="translate(540 220)" font-family="ui-sans-serif, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif">
+    <rect width="240" height="250" rx="14" fill="#17261f" stroke="#3a9d5d" stroke-width="2"/>
+    <text x="18" y="30" font-size="15" font-weight="600" fill="#eaf6ee">The guard (C++)</text>
+    <text x="18" y="52" font-size="12" fill="#b9d3c2">only the page's own actions pass</text>
+    <g font-size="13">
+      <rect x="18" y="68" width="204" height="30" rx="6" fill="#1d3a2a"/><text x="30" y="88" fill="#8fd6a6">✓ set_depth(on: false)</text>
+      <rect x="18" y="104" width="204" height="30" rx="6" fill="#1d3a2a"/><text x="30" y="124" fill="#8fd6a6">✓ find_things("cup")</text>
+      <rect x="18" y="140" width="204" height="30" rx="6" fill="#3a1f1f"/><text x="30" y="160" fill="#ff9d94">✗ open_url(...)   rule G2</text>
+      <rect x="18" y="176" width="204" height="30" rx="6" fill="#3a1f1f"/><text x="30" y="196" fill="#ff9d94">✗ confidence 7   rule G6</text>
+    </g>
+    <text x="18" y="232" font-size="12" fill="#b9d3c2">every refusal is shown on the page</text>
+  </g>
+
+  <!-- gpu -->
+  <g transform="translate(836 220)" font-family="ui-sans-serif, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif">
+    <rect width="380" height="250" rx="14" fill="#17261f" stroke="#2f4a3c" stroke-width="1.5"/>
+    <text x="18" y="30" font-size="15" font-weight="600" fill="#eaf6ee">An NVIDIA GPU: yours, or a free Colab T4</text>
+    <rect x="18" y="46" width="344" height="52" rx="8" fill="#0b120f" stroke="#76b900"/>
+    <text x="30" y="68" font-size="13" font-weight="600" fill="#cfe9a0">NVIDIA Nemotron 3.5 Bolt</text>
+    <text x="30" y="87" font-size="12" fill="#b9d3c2">Ollama · llama.cpp CUDA · DFlash drafter</text>
+    <rect x="18" y="106" width="344" height="52" rx="8" fill="#0b120f" stroke="#76b900"/>
+    <text x="30" y="128" font-size="13" font-weight="600" fill="#cfe9a0">YOLO26 detector</text>
+    <text x="30" y="147" font-size="12" fill="#b9d3c2">TensorRT FP16 engine built for this GPU</text>
+    <rect x="18" y="166" width="344" height="68" rx="8" fill="#0b120f" stroke="#2f4a3c"/>
+    <text x="30" y="188" font-size="13" font-weight="600" fill="#eaf6ee">NemoClaw + OpenShell (where Docker runs)</text>
+    <text x="30" y="207" font-size="12" fill="#b9d3c2">a sandboxed OpenClaw agent reaches the same</text>
+    <text x="30" y="223" font-size="12" fill="#b9d3c2">actions through the server's MCP endpoint</text>
+  </g>
+
+  <path d="M488 330H534" stroke="#8fd6a6" stroke-width="2.5" marker-end="url(#ah)" marker-start="url(#ah)"/>
+  <path d="M784 330H830" stroke="#8fd6a6" stroke-width="2.5" marker-end="url(#ah)" marker-start="url(#ah)"/>
+</svg>
