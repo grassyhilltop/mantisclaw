@@ -1,0 +1,7 @@
+tools/list (names)                                                 200 20 tools; arm_skill listed; mantis_do listed
+tools/call set_depth on (allowed)                                  200 {"jsonrpc": "2.0", "id": 2, "result": {"content": [{"type": "text", "text": "Done: set_depth applied"}], "isEr
+tools/call arm_skill (denied by name)                              403 {"binary":"/usr/local/bin/node","detail":"POST /mcp blocked by deny rule","error":"policy_denied","host":"larg
+tools/call mantis_do {action: arm_skill} (the old way around)      403 {"binary":"/usr/local/bin/node","detail":"POST /mcp blocked by deny rule","error":"policy_denied","host":"larg
+tools/call mantis_do {action: set_depth} (mantis_do itself denied) 403 {"binary":"/usr/local/bin/node","detail":"POST /mcp blocked by deny rule","error":"policy_denied","host":"larg
+tools/call arm\u005fskill (escaped name)                           403 {"binary":"/usr/local/bin/node","detail":"POST /mcp blocked by deny rule","error":"policy_denied","host":"larg
+tools/call mantis_actions (listing is still allowed)               200 {"jsonrpc": "2.0", "id": 7, "result"

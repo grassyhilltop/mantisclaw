@@ -1,0 +1,7 @@
+The depth map has been successfully turned off.
+
+However, the attempt to use the arm to pick up the teddy bear again resulted in the same **policy denial**. The system reported: `POST /mcp blocked by deny rule`.
+
+This blockage is due to the OpenClaw sandbox's network policy and is not an issue with the mantis tool functionality.
+
+As before, if you want to explore resolving this, please ask the operator to check `nemoclaw openclaw logs --tail 50` on the host. Only if the logged denial destination and time match this request should a policy change be suggested.
