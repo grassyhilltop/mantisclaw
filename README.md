@@ -445,8 +445,14 @@ because it is in range. The shorter 8-request eval passed 8 of 8 on the T4 and o
   (`results/nemoclaw/mantis_sandbox/probe_server_routes.txt`). Separate tokens per role are the next step.
 * The page loads Fast Eyes' scripts from a CDN without integrity hashes, as Fast Eyes does, and every script on the
   page can read the token. The fix belongs upstream in Fast Eyes, then a fresh copy here.
-* The installers (Ollama, cloudflared, NemoClaw) and the notebook's `git clone` are fetched at their current version,
-  not pinned to a hash.
+* The notebook and the sandbox scripts install tested versions and check each download's SHA-256: Ollama 0.40.23 (the
+  release the prebuilt CUDA kernel cache was built with), cloudflared 2026.12.1, the Ultralytics 8.4.244 wheel, and
+  the NemoClaw installer from its v0.0.148 commit (which pins OpenShell 0.0.116 itself); TensorRT is pinned by version.
+  A mismatch stops with both hashes. `LATEST = True` in the notebook, or `MANTIS_LATEST=1` for the scripts, takes the
+  current versions instead. Not pinned: the notebook's `git clone` of this repository (a branch), the Ollama model
+  tags, and pip dependencies below those packages.
+* The page reaches a Colab GPU through a Cloudflare quick tunnel. During Cloudflare's incident on 17 December 2026 a
+  new tunnel address took 3 to 7 minutes to start working (usually seconds); step 4 waits for it and says READY.
 * The prebuilt kernel cache and TensorRT engine are compiled GPU code downloaded from this repository's `artifacts`
   branch. Each file is checked against the SHA-256 in that branch's manifest, which the notebook does not pin, so this
   trusts the branch; the notebook builds its own if you set `PREBUILT = False` or the VM differs.
