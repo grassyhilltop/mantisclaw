@@ -5,7 +5,7 @@
 # The inference checks assume the local Ollama route NemoClaw sets up (token proxy on port 11435).
 set -uo pipefail
 SB=${1:?sandbox name}; OUT=${2:?output file}; HERE="$(cd "$(dirname "$0")" && pwd)"
-export PATH=/root/.local/bin:$PATH NEMOCLAW_DISABLE_TELEMETRY=1 NEMOCLAW_NO_POLICY_HINT=1
+export PATH=$HOME/.local/bin:/root/.local/bin:$PATH NEMOCLAW_DISABLE_TELEMETRY=1 NEMOCLAW_NO_POLICY_HINT=1
 pass=0; fail=0
 inbox() { timeout 120 nemoclaw "$SB" exec -- sh -c "$1" < /dev/null 2>&1 | grep -v -E 'ExperimentalWarning|trace-warnings|OCSF JSON audit' | tr '\n' ' ' | cut -c1-110; }
 # check <layer> <what> <expected: allowed|denied> <regex that means "allowed"> <command>

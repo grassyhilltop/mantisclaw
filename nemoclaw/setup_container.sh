@@ -15,21 +15,23 @@
 # It needs no NVIDIA API key or other credential. NemoClaw's telemetry is switched off.
 set -euo pipefail
 LOGS=${1:-/tmp/nemoclaw-setup-logs}; MODEL=${MODEL:-nemotron-3.5-bolt:e2b}; SANDBOX=${SANDBOX:-bolt-claw}; TIER=${TIER:-balanced}
-mkdir -p "$LOGS"; export PATH=/root/.local/bin:$HOME/.local/bin:$PATH
+mkdir -p "$LOGS"; export PATH=$HOME/.local/bin:/root/.local/bin:$PATH
+SUDO=""; [ "$(id -u)" = 0 ] || SUDO=sudo            # as an ordinary user, only the package installs need root
 say() { echo "$(date -u +%FT%TZ) $*" | tee -a "$LOGS/setup.log"; }
 
 # 1. Docker: OpenShell's default driver needs a daemon that can start containers (namespaces, overlayfs, iptables).
 command -v docker > /dev/null || { say "Docker is not installed: install Docker Engine first"; exit 1; }
 if ! docker info > /dev/null 2>&1; then
-  say "starting dockerd"; (setsid nohup dockerd > "$LOGS/dockerd.log" 2>&1 < /dev/null &)
+  say "starting dockerd"; ($SUDO setsid nohup dockerd > "$LOGS/dockerd.log" 2>&1 < /dev/null &)
   for i in $(seq 1 30); do docker info > /dev/null 2>&1 && break; sleep 1; done
 fi
 docker info > /dev/null 2>&1 || { say "the Docker daemon does not start here: see $LOGS/dockerd.log"; exit 1; }
 
 # NemoClaw reaches into the sandbox over SSH (connect, launch, download): without an ssh client those fail quietly.
-command -v ssh > /dev/null || { apt-get update -qq; apt-get install -y -qq openssh-client; }
+command -v ssh > /dev/null || { $SUDO apt-get update -qq; $SUDO apt-get install -y -qq openssh-client; }
 # `nemoclaw launch` and `connect` need a private per-user runtime directory; a container without a login session has none.
-export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}; mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+[ -d "$XDG_RUNTIME_DIR" ] || { $SUDO mkdir -p "$XDG_RUNTIME_DIR"; $SUDO chown "$(id -u):$(id -g)" "$XDG_RUNTIME_DIR"; }; chmod 700 "$XDG_RUNTIME_DIR"
 
 # 2. The model: a local Ollama on loopback only (NemoClaw puts its own token-gated proxy in front of it for the
 #    sandbox), or an endpoint served elsewhere.
@@ -39,7 +41,7 @@ if [ -n "${ENDPOINT_URL:-}" ]; then
   say "using the remote endpoint for $MODEL"
 else
   export NEMOCLAW_PROVIDER=ollama
-  command -v zstd > /dev/null || { apt-get update -qq; apt-get install -y -qq zstd; }
+  command -v zstd > /dev/null || { $SUDO apt-get update -qq; $SUDO apt-get install -y -qq zstd; }
   command -v ollama > /dev/null || { say "installing Ollama"; curl -fsSL https://ollama.com/install.sh | sh > "$LOGS/ollama-install.log" 2>&1; }
   if ! curl -sf http://127.0.0.1:11434/api/version > /dev/null; then
     say "starting ollama serve"; (OLLAMA_HOST=127.0.0.1:11434 setsid nohup ollama serve > "$LOGS/ollama-serve.log" 2>&1 < /dev/null &)

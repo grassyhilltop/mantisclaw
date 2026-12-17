@@ -21,13 +21,24 @@ jobs:
             echo "lsm $(cat /sys/kernel/security/lsm 2>/dev/null || echo unreadable)"; } | tee "$RUNNER_TEMP/machine.txt"
       - name: Install NemoClaw, OpenShell and a small Nemotron model (no prompts)
         run: |
+          # as the ordinary user, with a systemd user session, the way a person's own Linux machine is set up
+          sudo loginctl enable-linger "$USER"; sleep 3
+          export XDG_RUNTIME_DIR=/run/user/$(id -u) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus
           t0=$(date +%s)
-          sudo -H env MODEL=nemotron-3.5-bolt:e2b SANDBOX=bolt-claw TIER=balanced bash nemoclaw/setup_container.sh "$RUNNER_TEMP/nc-logs"
+          MODEL=nemotron-3.5-bolt:e2b SANDBOX=bolt-claw TIER=balanced bash nemoclaw/setup_container.sh "$RUNNER_TEMP/nc-logs"
           echo "install_seconds $(( $(date +%s) - t0 ))" | tee -a "$RUNNER_TEMP/machine.txt"
       - name: Policy probe (25 checks from inside the sandbox)
         run: |
-          sudo -H env XDG_RUNTIME_DIR=/run/user/0 bash nemoclaw/policy_probe.sh bolt-claw "$RUNNER_TEMP/policy_probe.md"
+          export XDG_RUNTIME_DIR=/run/user/$(id -u) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus
+          bash nemoclaw/policy_probe.sh bolt-claw "$RUNNER_TEMP/policy_probe.md" || true
           cat "$RUNNER_TEMP/policy_probe.md" >> "$GITHUB_STEP_SUMMARY"
+          tail -1 "$RUNNER_TEMP/policy_probe.md" | grep -q ' 0 failed'
+      - name: If it failed, say why
+        if: failure()
+        run: |
+          tail -60 "$RUNNER_TEMP/nc-logs/nemoclaw-install.log" || true
+          tail -40 ~/.local/state/nemoclaw/openshell-docker-gateway/openshell-gateway.log 2>/dev/null || true
+          journalctl --user --unit nemoclaw-openshell-gateway --no-pager --lines=60 2>/dev/null || true
       - name: Keep the evidence
         if: always()
         run: |
