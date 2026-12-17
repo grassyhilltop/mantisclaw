@@ -28,7 +28,7 @@ Everything measured here was measured on 16 and 17 December 2026 and traces to a
 | [Ollama](https://ollama.com) on [llama.cpp](https://github.com/ggml-org/llama.cpp)'s CUDA backend | serves the models, every layer on the GPU |
 | [NVIDIA TensorRT](https://developer.nvidia.com/tensorrt) with [Ultralytics YOLO26](https://docs.ultralytics.com) | the GPU detector: an FP16 engine built for the exact GPU |
 | [NVIDIA NemoClaw](https://docs.nvidia.com/nemoclaw/home) and [OpenShell](https://docs.nvidia.com/openshell/) | the real sandbox: an OpenClaw agent confined by Landlock, seccomp and a policy proxy, reaching the page only through MCP |
-| `guard/mantis_guard.cpp` | about 270 lines of C++ that check every action the model proposes against the page's list |
+| `guard/mantis_guard.cpp` | about 300 lines of C++ that check every action the model proposes against the page's list |
 | `server/mantis_server.py` | one small server: chat, detection, vision, MCP and a model endpoint behind one token |
 | `mantis/*.js` | the page side: the action list, the agent's cursor, type-or-speak input, and the ledger of what was done and refused |
 
