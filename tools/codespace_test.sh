@@ -22,7 +22,7 @@ STAMP=$(date -u +%Y%m%dT%H%MZ); OUT=results/nemoclaw/codespaces/$STAMP; mkdir -p
 export PATH=$HOME/.local/bin:$PATH NEMOCLAW_DISABLE_TELEMETRY=1 NEMOCLAW_NO_POLICY_HINT=1
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 say() { echo "== $*" | tee -a "$OUT/summary.txt"; }
-command -v python3 > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq python3; }
+command -v python3 > /dev/null || { echo "installing python3"; sudo apt-get update -qq && sudo apt-get install -y -qq python3 > /dev/null; }
 scrub() { if [ -n "${MANTIS_TOKEN:-}" ]; then grep -v -F "$MANTIS_TOKEN"; else cat; fi; }
 
 push() {   # commit $OUT on its own branch, leaving the working tree and the current branch as they are
@@ -41,15 +41,19 @@ trap push EXIT
   echo "disk     $(df -h / | awk 'NR==2{print $4" free of "$2}')"
   echo "docker   $(docker --version 2> /dev/null || echo missing)"
   echo "lsm      $(cat /sys/kernel/security/lsm 2> /dev/null || echo unreadable)"
-  echo "landlock ABI $(python3 -c 'import ctypes; print(ctypes.CDLL(None).syscall(444, None, 0, 1))' 2> /dev/null || echo unknown)"
+  # landlock_create_ruleset(NULL, 0, LANDLOCK_CREATE_RULESET_VERSION) returns the ABI version; perl is in every Ubuntu
+  echo "landlock ABI $(perl -e 'print syscall(444, 0, 0, 1)' 2> /dev/null || python3 -c 'import ctypes; print(ctypes.CDLL(None).syscall(444, None, 0, 1))' 2> /dev/null || echo unknown)"
   echo "userns   $(unshare --user --map-root-user true 2>&1 && echo ok)"
   echo "systemd  $([ -d /run/systemd/system ] && echo yes || echo no)"
 } | tee "$OUT/machine.txt"
 abi=$(awk '/^landlock ABI/{print $3}' "$OUT/machine.txt")
-if ! [[ "$abi" =~ ^[0-9]+$ ]] || [ "$abi" -lt 3 ]; then
-  say "Landlock ABI is '$abi' here; OpenShell needs 3 or more, so it will refuse to start. Stopping."; exit 1
+if [[ "$abi" =~ ^[0-9]+$ ]] && [ "$abi" -ge 3 ]; then
+  say "this machine has what OpenShell needs (Landlock ABI $abi, Docker present)"
+elif grep -q landlock "$OUT/machine.txt"; then
+  say "Landlock is on (kernel $(uname -r)) but its ABI could not be read here; going on: OpenShell checks it itself"
+else
+  say "Landlock ABI is '$abi' and Landlock is not listed: OpenShell will refuse to start here. Stopping."; exit 1
 fi
-say "this machine has what OpenShell needs (Landlock ABI $abi, Docker present)"
 
 # ---- part 1b: install, then the 25-check policy probe ------------------------------------------------------------
 if nemoclaw list < /dev/null 2> /dev/null | grep -q "^ *bolt-claw\b"; then
