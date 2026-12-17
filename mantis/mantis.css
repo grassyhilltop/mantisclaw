@@ -1,0 +1,261 @@
+/* MantisClaw: styles for the agent's cursor (cursor.js), the tap-to-talk input (chat.js) and the ledger (agent.js).
+
+   Everything is namespaced: classes start with .mantis- and ids with #mantis. Colours follow the host page's own
+   variables (Fast Eyes defines --card, --ink, --line and so on for its light and its dark theme), and fall back to
+   the values below on a page that defines none.
+
+   Stacking: the cursor layer sits above the page so it can point at anything; the input and the ledger sit just under
+   it. All three are ordinary elements, so a browser dialog (the top layer) always covers them. */
+
+:root {
+  --mantis-green: #28814a;            /* fills that carry white text: the arrow, the name tag, the send button */
+  --mantis-green-ink: #1f6b3c;        /* green words on the card colour */
+  --mantis-green-tint: rgba(40, 129, 74, .12);
+  --mantis-bg: var(--card, #ffffff);
+  --mantis-bg-2: var(--bg, #f7f5f0);
+  --mantis-ink: var(--ink, #1a1a1a);
+  --mantis-ink-2: var(--ink-2, #5a5a5a);
+  --mantis-ink-3: var(--ink-3, #8a8a8a);
+  --mantis-line: var(--line, #e5e2db);
+  --mantis-bad: var(--bad, #b91c1c);
+  --mantis-bad-tint: rgba(185, 28, 28, .08);
+  --mantis-shadow: 0 10px 30px rgba(0, 0, 0, .18);
+  --mantis-font: var(--f-body, system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif);
+  --mantis-mono: var(--f-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  --mantis-kb: 0px;                   /* height of an on-screen keyboard, set by cursor.js */
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --mantis-green-ink: #6fd197; --mantis-green-tint: rgba(111, 209, 151, .16);
+    --mantis-bg: var(--card, #1e1b16); --mantis-bg-2: var(--bg, #14120e); --mantis-ink: var(--ink, #f2eee6);
+    --mantis-ink-2: var(--ink-2, #c3bcaf); --mantis-ink-3: var(--ink-3, #8e877b); --mantis-line: var(--line, #3a342c);
+    --mantis-bad: var(--bad, #f87171); --mantis-bad-tint: rgba(248, 113, 113, .13);
+    --mantis-shadow: 0 10px 30px rgba(0, 0, 0, .55);
+  }
+}
+:root[data-theme="dark"] {
+  --mantis-green-ink: #6fd197; --mantis-green-tint: rgba(111, 209, 151, .16);
+  --mantis-bg: var(--card, #1e1b16); --mantis-bg-2: var(--bg, #14120e); --mantis-ink: var(--ink, #f2eee6);
+  --mantis-ink-2: var(--ink-2, #c3bcaf); --mantis-ink-3: var(--ink-3, #8e877b); --mantis-line: var(--line, #3a342c);
+  --mantis-bad: var(--bad, #f87171); --mantis-bad-tint: rgba(248, 113, 113, .13);
+  --mantis-shadow: 0 10px 30px rgba(0, 0, 0, .55);
+}
+
+/* ---------------------------------------------------------------- the cursor layer */
+
+/* A 0 x 0 box at the top left of the document. Its children are placed in document coordinates, so a cursor that
+   points at a control stays on that control while the page scrolls. It never takes a click. */
+#mantisLayer { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: visible; z-index: 2147482800;
+  pointer-events: none; }
+#mantisLayer * { pointer-events: none; box-sizing: border-box; }
+/* The id in the rule above outranks any class, so whatever must take a real click needs the id in front of it too.
+   That is two things: the cursor while it rests (a tap opens the input), and the small button that closes a bubble. */
+#mantisLayer .mantis-cursor.mantis-int, #mantisLayer .mantis-cursor.mantis-int * { pointer-events: auto; }
+#mantisLayer .mantis-bubble .mantis-x { pointer-events: auto; }
+
+.mantis-cursor { position: absolute; left: 0; top: 0; transition: opacity .6s; -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none; user-select: none; }
+.mantis-cursor[hidden] { display: none; }
+.mantis-cursor.mantis-docked { position: fixed; }      /* at rest: bottom right of the window, whatever the scroll */
+.mantis-cursor svg { display: block; overflow: visible; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .35)); }
+.mantis-cursor svg path { fill: var(--mantis-green); stroke: #fff; stroke-width: 1; stroke-linejoin: round;
+  paint-order: stroke; }                               /* the thin white edge keeps the arrow readable over video */
+/* a 20 x 22 arrow is too small to tap: this invisible pad widens the target, and the name tag takes taps too */
+.mantis-cursor .mantis-hit { position: absolute; left: -14px; top: -12px; width: 48px; height: 46px; border-radius: 14px; }
+.mantis-cursor.mantis-int { cursor: pointer; }
+.mantis-cursor.mantis-int:hover svg { transform: scale(1.18); transition: transform .18s; }
+.mantis-cursor.mantis-int:focus { outline: none; }
+.mantis-cursor.mantis-int:focus-visible .mantis-flag { outline: 2px solid var(--mantis-ink); outline-offset: 2px; }
+.mantis-cursor.mantis-hot { opacity: 1 !important; }
+.mantis-flag { position: absolute; left: 13px; top: 17px; white-space: nowrap; font: 600 11px/1.8 var(--mantis-font);
+  color: #fff; background: var(--mantis-green); padding: 0 8px; border-radius: 9px; letter-spacing: .2px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .2); }
+/* near the right edge of the window the name tag hangs to the left of the arrow instead of being cut off */
+.mantis-cursor.mantis-flip .mantis-flag { left: auto; right: 9px; }
+/* three dots after the name while the agent is waiting for the model */
+.mantis-dots { display: none; margin-left: 4px; font-style: normal; }
+.mantis-cursor.mantis-busy .mantis-dots { display: inline-block; }
+.mantis-dots b { display: inline-block; width: 3px; height: 3px; margin-right: 2px; border-radius: 50%; background: #fff;
+  vertical-align: middle; animation: mantis-dot 1.1s ease-in-out infinite; }
+.mantis-dots b:nth-child(2) { animation-delay: .18s; }
+.mantis-dots b:nth-child(3) { animation-delay: .36s; margin-right: 0; }
+@keyframes mantis-dot { 0%, 100% { opacity: .3; } 40% { opacity: 1; } }
+/* three breaths, not an endless one: enough to say "tap me" without keeping a layer repainting for ever */
+.mantis-cursor.mantis-breathe svg { animation: mantis-breathe 3.2s ease-in-out 3; }
+@keyframes mantis-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.09); } }
+.mantis-cursor.mantis-wave svg { animation: mantis-wave .9s ease-in-out 1; }
+@keyframes mantis-wave { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-14deg); } 55% { transform: rotate(10deg); } }
+.mantis-ring { position: absolute; border: 2.5px solid var(--mantis-green); border-radius: 50%; opacity: 0;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .7), inset 0 0 0 1px rgba(255, 255, 255, .7);
+  animation: mantis-ring 1s ease-out 2; }
+@keyframes mantis-ring { 0% { transform: scale(.4); opacity: .9; } 100% { transform: scale(1.5); opacity: 0; } }
+
+/* ---------------------------------------------------------------- the speech bubble */
+
+/* width: max-content matters: the layer is a 0 x 0 box, so without it the bubble shrinks to its longest word.
+   The bubble itself lets clicks through to the page under it; only its close button takes one. */
+.mantis-bubble { position: absolute; width: max-content; max-width: min(320px, calc(100vw - 34px));
+  font: 400 14px/1.5 var(--mantis-font); text-wrap: balance; overflow-wrap: anywhere; color: var(--mantis-ink);
+  background: var(--mantis-bg); border: 1px solid var(--mantis-line); border-radius: 14px; padding: 10px 14px 11px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .14); opacity: 0; transform: translateY(4px);
+  transition: opacity .25s, transform .25s; }
+.mantis-bubble.mantis-fixed { position: fixed; }
+.mantis-bubble.mantis-on { opacity: 1; transform: translateY(0); }
+.mantis-bubble .mantis-who { display: flex; align-items: center; gap: 6px; font: 700 11px/1 var(--mantis-font);
+  letter-spacing: .5px; text-transform: uppercase; margin: 0 0 5px; color: var(--mantis-green-ink); }
+.mantis-bubble .mantis-who i { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--mantis-green); }
+.mantis-bubble .mantis-x { position: absolute; top: -9px; right: -9px; width: 21px; height: 21px; border-radius: 50%;
+  background: var(--mantis-bg); border: 1px solid var(--mantis-line); box-shadow: 0 1px 4px rgba(0, 0, 0, .14);
+  color: var(--mantis-ink-2); font: 400 13px/19px var(--mantis-font); text-align: center; cursor: pointer; }
+.mantis-bubble .mantis-x:hover { color: var(--mantis-ink); border-color: var(--mantis-ink-2); }
+.mantis-bubble .mantis-line { display: block; margin-top: 5px; padding-left: 8px; border-left: 2px solid var(--mantis-line);
+  font-size: 13px; line-height: 1.4; }
+.mantis-bubble .mantis-line.mantis-refused, .mantis-bubble .mantis-line.mantis-error { border-left-color: var(--mantis-bad);
+  color: var(--mantis-bad); font-weight: 600; }
+.mantis-bubble.mantis-error { border-color: var(--mantis-bad); }
+.mantis-bubble.mantis-error .mantis-who { color: var(--mantis-bad); }
+.mantis-bubble.mantis-error .mantis-who i { background: var(--mantis-bad); }
+/* the tail, on the side that faces the cursor: --tx and --ty are set from the arrow's tip */
+.mantis-bubble::before { content: ""; position: absolute; width: 10px; height: 10px; background: inherit;
+  border-left: 1px solid var(--mantis-line); border-top: 1px solid var(--mantis-line); }
+.mantis-bubble.mantis-error::before { border-color: var(--mantis-bad); }
+.mantis-bubble.mantis-above::before { bottom: -6px; left: var(--tx, 16px); transform: rotate(225deg); }
+.mantis-bubble.mantis-below::before { top: -6px; left: var(--tx, 16px); transform: rotate(45deg); }
+.mantis-bubble.mantis-right::before { left: -6px; top: var(--ty, 16px); transform: rotate(-45deg); }
+.mantis-bubble.mantis-left::before { right: -6px; top: var(--ty, 16px); transform: rotate(135deg); }
+.mantis-bubble.mantis-notail::before { display: none; }
+
+/* ---------------------------------------------------------------- the input at the cursor */
+
+.mantis-chat { position: fixed; right: max(12px, env(safe-area-inset-right, 0px)); bottom: calc(76px + var(--mantis-kb));
+  width: min(340px, calc(100vw - 24px)); z-index: 2147482700; box-sizing: border-box; display: none;
+  background: var(--mantis-bg); color: var(--mantis-ink); border: 1px solid var(--mantis-line); border-radius: 14px;
+  box-shadow: var(--mantis-shadow); padding: 8px; font: 400 14px/1.45 var(--mantis-font); text-align: left; }
+.mantis-chat.mantis-open { display: block; }
+.mantis-chat *, .mantis-ledger * { box-sizing: border-box; }
+/* the tail points down at the resting cursor */
+.mantis-chat::after { content: ""; position: absolute; bottom: -6px; left: var(--mantis-tail, 70%); width: 10px;
+  height: 10px; background: inherit; border-right: 1px solid var(--mantis-line); border-bottom: 1px solid var(--mantis-line);
+  transform: rotate(45deg); }
+.mantis-chat .mantis-log { list-style: none; margin: 0 0 6px; padding: 0 2px; max-height: min(40vh, 250px);
+  overflow-y: auto; overscroll-behavior: contain; }
+.mantis-chat .mantis-log:empty { display: none; }
+.mantis-chat .mantis-ex { margin: 0 0 8px; padding: 0; }
+.mantis-chat .mantis-ex:last-child { margin-bottom: 2px; }
+.mantis-ask { display: block; width: fit-content; max-width: 88%; margin: 2px 0 4px auto; padding: 4px 9px;
+  border-radius: 10px 10px 2px 10px; background: var(--mantis-bg-2); border: 1px solid var(--mantis-line);
+  font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; color: var(--mantis-ink); }
+.mantis-wait { font-size: 12.5px; color: var(--mantis-ink-2); padding: 2px 0 2px 10px; }
+
+/* one line of what happened; the same markup is used in the input's short list and in the ledger */
+.mantis-entries { list-style: none; margin: 0; padding: 0; }
+.mantis-entry { display: block; margin: 3px 0; padding: 3px 6px 3px 8px; border-left: 3px solid var(--mantis-line);
+  border-radius: 0 6px 6px 0; font-size: 12.5px; line-height: 1.4; color: var(--mantis-ink); overflow-wrap: anywhere; }
+.mantis-entry .mantis-tag { font-weight: 700; margin-right: 6px; }
+.mantis-entry code { font: 500 12px/1.3 var(--mantis-mono); background: none; padding: 0; color: inherit; }
+.mantis-entry .mantis-args { color: var(--mantis-ink-2); margin-left: 6px; }
+.mantis-entry .mantis-why { display: block; color: var(--mantis-ink-2); }
+.mantis-entry.mantis-did { border-left-color: var(--mantis-green); }
+.mantis-entry.mantis-did .mantis-tag { color: var(--mantis-green-ink); }
+.mantis-entry.mantis-refused, .mantis-entry.mantis-error { border-left-color: var(--mantis-bad); background: var(--mantis-bad-tint); }
+.mantis-entry.mantis-refused .mantis-tag, .mantis-entry.mantis-error .mantis-tag { color: var(--mantis-bad); }
+.mantis-entry.mantis-refused .mantis-why, .mantis-entry.mantis-error .mantis-why { color: var(--mantis-ink); }
+.mantis-rule { display: inline-block; margin-right: 6px; padding: 0 6px; border: 1px solid var(--mantis-bad);
+  border-radius: 99px; font: 700 11px/1.5 var(--mantis-mono); color: var(--mantis-bad); white-space: nowrap; }
+
+.mantis-chat .mantis-need { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; padding: 6px 8px;
+  border: 1px dashed var(--mantis-line); border-radius: 9px; font-size: 13px; line-height: 1.35; color: var(--mantis-ink-2); }
+.mantis-chat .mantis-need[hidden] { display: none; }
+.mantis-chat .mantis-need span { flex: 1 1 auto; min-width: 0; }
+.mantis-chat .mantis-need.mantis-nudge { border-style: solid; border-color: var(--mantis-green); color: var(--mantis-ink);
+  background: var(--mantis-green-tint); }
+.mantis-chat button.mantis-btn { flex: none; width: auto; height: auto; font: 600 12.5px/1.2 var(--mantis-font);
+  padding: 6px 10px; border: 1px solid var(--mantis-green); border-radius: 8px; background: var(--mantis-green);
+  color: #fff; cursor: pointer; white-space: nowrap; }
+
+.mantis-chat .mantis-row { display: flex; align-items: center; gap: 4px; margin: 0; padding: 0; }
+.mantis-chat input.mantis-input { flex: 1 1 auto; min-width: 0; width: auto; height: 38px; margin: 0; padding: 0 10px;
+  font: 400 14px/1.2 var(--mantis-font); color: var(--mantis-ink); background: var(--mantis-bg-2);
+  border: 1px solid var(--mantis-line); border-radius: 9px; outline: none; }
+.mantis-chat input.mantis-input::placeholder { color: var(--mantis-ink-3); opacity: 1; }
+.mantis-chat input.mantis-input:focus { border-color: var(--mantis-green); box-shadow: 0 0 0 2px var(--mantis-green-tint); }
+.mantis-chat button.mantis-icon { flex: none; display: inline-grid; place-items: center; width: 36px; height: 38px;
+  margin: 0; padding: 0; border: 1px solid transparent; border-radius: 9px; background: transparent;
+  color: var(--mantis-ink-2); cursor: pointer; }
+.mantis-chat button.mantis-icon[hidden] { display: none; }
+.mantis-chat button.mantis-icon svg { display: block; }
+.mantis-chat button.mantis-icon:hover { background: var(--mantis-bg-2); color: var(--mantis-ink); }
+.mantis-chat button.mantis-icon:focus-visible, .mantis-chat button.mantis-btn:focus-visible,
+.mantis-chat button.mantis-close:focus-visible { outline: 2px solid var(--mantis-green); outline-offset: 1px; }
+.mantis-chat button.mantis-send { background: var(--mantis-green); color: #fff; border-color: var(--mantis-green); }
+.mantis-chat button.mantis-send:hover { background: var(--mantis-green); color: #fff; filter: brightness(1.08); }
+.mantis-chat button.mantis-speak .mantis-slash { display: inline; }
+.mantis-chat button.mantis-speak[aria-pressed="true"] { color: var(--mantis-green-ink); background: var(--mantis-green-tint); }
+.mantis-chat button.mantis-speak[aria-pressed="true"] .mantis-slash { display: none; }
+.mantis-chat button.mantis-mic[aria-pressed="true"] { color: #fff; background: var(--mantis-bad); border-color: var(--mantis-bad);
+  animation: mantis-listen 1.4s ease-in-out infinite; }
+:root[data-theme="dark"] .mantis-chat button.mantis-mic[aria-pressed="true"] { color: #14120e; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .mantis-chat button.mantis-mic[aria-pressed="true"] { color: #14120e; } }
+@keyframes mantis-listen { 0%, 100% { opacity: 1; } 50% { opacity: .6; } }
+.mantis-chat .mantis-hint { min-height: 0; margin: 0; padding: 0 4px; font-size: 12px; line-height: 1.4; color: var(--mantis-ink-2); }
+.mantis-chat .mantis-hint:not(:empty) { margin-top: 5px; }
+.mantis-chat .mantis-hint.mantis-error { color: var(--mantis-bad); }
+.mantis-chat button.mantis-close { position: absolute; top: -9px; right: -9px; width: 22px; height: 22px; margin: 0; padding: 0;
+  border-radius: 50%; background: var(--mantis-bg); border: 1px solid var(--mantis-line); color: var(--mantis-ink-2);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .14); font: 400 14px/20px var(--mantis-font); text-align: center; cursor: pointer; }
+.mantis-chat button.mantis-close:hover { color: var(--mantis-ink); border-color: var(--mantis-ink-2); }
+@media (pointer: coarse) {
+  .mantis-chat input.mantis-input { height: 44px; font-size: 16px; }   /* 16px: a phone does not zoom in on focus */
+  .mantis-chat button.mantis-icon { width: 42px; height: 44px; }
+  .mantis-chat button.mantis-close { width: 28px; height: 28px; top: -12px; right: -8px; line-height: 26px; }
+}
+
+/* ---------------------------------------------------------------- the ledger: "What the agent did" */
+
+.mantis-ledger { font: 400 13px/1.45 var(--mantis-font); color: var(--mantis-ink); text-align: left; }
+.mantis-ledger.mantis-float { position: fixed; left: max(12px, env(safe-area-inset-left, 0px)); bottom: 12px;
+  z-index: 2147482600; display: flex; flex-direction: column-reverse; align-items: flex-start;
+  width: min(380px, calc(100vw - 24px)); pointer-events: none; }
+.mantis-ledger.mantis-float > * { pointer-events: auto; }
+.mantis-ledger button.mantis-ledger-head { display: inline-flex; align-items: center; gap: 8px; width: auto; max-width: 100%;
+  height: auto; margin: 0; padding: 7px 11px; font: 600 12.5px/1.3 var(--mantis-font); color: var(--mantis-ink);
+  background: var(--mantis-bg); border: 1px solid var(--mantis-line); border-radius: 99px; cursor: pointer;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, .12); text-align: left; }
+.mantis-ledger.mantis-float button.mantis-ledger-head { max-width: calc(100vw - 190px); }
+.mantis-ledger button.mantis-ledger-head:focus-visible { outline: 2px solid var(--mantis-green); outline-offset: 2px; }
+.mantis-ledger-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.mantis-tally { flex: none; padding: 0 7px; border-radius: 99px; font: 700 11.5px/1.6 var(--mantis-font); white-space: nowrap; }
+.mantis-tally[hidden] { display: none; }
+.mantis-tally-did { color: var(--mantis-green-ink); background: var(--mantis-green-tint); }
+.mantis-tally-refused { color: #fff; background: #b91c1c; }
+.mantis-chev { flex: none; width: 8px; height: 8px; margin: 0 2px 3px 0; border-right: 2px solid var(--mantis-ink-2);
+  border-bottom: 2px solid var(--mantis-ink-2); transform: rotate(225deg); transition: transform .15s; }
+.mantis-ledger.mantis-open .mantis-chev { transform: rotate(45deg); margin-bottom: 3px; }
+.mantis-ledger-body { width: 100%; margin: 0 0 8px; padding: 10px 12px; background: var(--mantis-bg);
+  border: 1px solid var(--mantis-line); border-radius: 12px; box-shadow: var(--mantis-shadow); max-height: min(56vh, 460px);
+  overflow-y: auto; overscroll-behavior: contain; }
+.mantis-ledger-body[hidden] { display: none; }
+.mantis-ledger-empty { margin: 0; color: var(--mantis-ink-2); }
+.mantis-turns { list-style: none; margin: 0; padding: 0; }
+.mantis-turn { margin: 0 0 10px; padding: 0 0 10px; border-bottom: 1px solid var(--mantis-line); }
+.mantis-turn:last-child { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
+.mantis-turn-head { display: flex; align-items: baseline; gap: 8px; margin: 0 0 3px; }
+.mantis-turn-head .mantis-ask { margin: 0; max-width: none; flex: 0 1 auto; }
+.mantis-turn-head time { flex: none; margin-left: auto; font: 400 11px/1.4 var(--mantis-mono); color: var(--mantis-ink-3); }
+.mantis-timing { margin: 4px 0 0; font: 400 11.5px/1.4 var(--mantis-mono); color: var(--mantis-ink-2); overflow-wrap: anywhere; }
+/* placed in the page by the host (an element with id="mantisLedger") instead of floating */
+.mantis-ledger.mantis-inline { display: block; }
+.mantis-ledger.mantis-inline .mantis-ledger-body { margin: 8px 0 0; box-shadow: none; }
+.mantis-ledger.mantis-inline .mantis-chev { transform: rotate(45deg); }
+.mantis-ledger.mantis-inline.mantis-open .mantis-chev { transform: rotate(225deg); margin: 3px 2px 0 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .mantis-cursor, .mantis-bubble, .mantis-chev { transition: none; }
+  .mantis-cursor.mantis-breathe svg, .mantis-cursor.mantis-wave svg, .mantis-dots b,
+  .mantis-chat button.mantis-mic[aria-pressed="true"] { animation: none; }
+  .mantis-dots b { opacity: 1; }
+  .mantis-cursor.mantis-int:hover svg { transform: none; }
+  /* the ring still marks where the cursor landed, but it fades in place instead of growing */
+  .mantis-ring { animation: mantis-ring-still 1.6s linear 1; }
+  @keyframes mantis-ring-still { 0% { opacity: .9; } 100% { opacity: 0; } }
+}
