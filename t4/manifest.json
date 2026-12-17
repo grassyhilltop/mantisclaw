@@ -1,0 +1,54 @@
+{
+ "gpu": "Tesla T4",
+ "driver": "580.82.07",
+ "ollama": "0.40.23",
+ "made_utc": "2026-12-17T01:46:22Z",
+ "pip": {
+  "ultralytics": "8.4.244",
+  "tensorrt": "tensorrt-cu13==11.5.0.63",
+  "torch": "2.14.1+cu130"
+ },
+ "engines": {
+  "yolo26n.pt": {
+   "engine": "yolo26n.engine",
+   "build_s": 601.8
+  },
+  "yolo26n-pose.pt": {
+   "engine": "yolo26n-pose.engine",
+   "build_s": 192.5
+  }
+ },
+ "covers": [
+  "nemotron-3.5-bolt:e2b (tools, thinking)",
+  "nemotron-3.5-bolt:e4b (text, image, drafter on and off)",
+  "yolo26n and yolo26n-pose TensorRT FP16"
+ ],
+ "files": {
+  "nv_computecache.tar.zst": {
+   "size": 20162293,
+   "sha256": "41091edd1bda807e5992872915de1e4dc07cbc202cd67af45bb38bf144d39c72",
+   "parts": [
+    "nv_computecache.tar.zst"
+   ]
+  },
+  "yolo26n-pose.engine": {
+   "size": 64498204,
+   "sha256": "208e98d3d6360d65506e55adf75b104fb82adb358a2830ab840b1d783512cebc",
+   "parts": [
+    "yolo26n-pose.engine.part00",
+    "yolo26n-pose.engine.part01",
+    "yolo26n-pose.engine.part02"
+   ]
+  },
+  "yolo26n.engine": {
+   "size": 67121714,
+   "sha256": "617a2430f730b5609d292f84bd01a50216367afc1c899ea4260a6c03ffa3a189",
+   "parts": [
+    "yolo26n.engine.part00",
+    "yolo26n.engine.part01",
+    "yolo26n.engine.part02"
+   ]
+  }
+ },
+ "about": "Ready-made results of two builds a fresh Colab T4 would otherwise repeat: the NVIDIA driver's compiled CUDA kernels for Ollama's runner and the models named in \"covers\" (~/.nv/ComputeCache), and TensorRT FP16 engines for YOLO26n. They are only valid for this GPU model, driver, Ollama and TensorRT version; the notebook checks GPU and driver, verifies SHA-256, and builds its own otherwise."
+}
