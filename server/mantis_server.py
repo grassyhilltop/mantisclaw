@@ -332,6 +332,7 @@ if A.detector != "none" and not FAKE_DETECT:
 PAGE = {"manifest": {"actions": []}, "state": {}, "seen": 0.0}
 QUEUE, RESULTS, QCOND = [], {}, threading.Condition()
 SEQ = [0]
+MCP_CLIENT = {"name": ""}        # what the last MCP client called itself at "initialize": shown on the page, not trusted
 MCP_TOOLS = [
     {"name": "mantis_actions", "description": "List the actions the camera page offers right now, with their arguments, and the page's current state.",
      "inputSchema": {"type": "object", "properties": {}}},
@@ -353,13 +354,13 @@ def mcp_do(name, args):
         STATS["denied"] += 1
         with QCOND:                                   # the page still hears about it, for its ledger
             SEQ[0] += 1
-            QUEUE.append({"id": SEQ[0], "kind": "refused", **call, "rule": v.get("rule"), "reason": v.get("reason")})
+            QUEUE.append({"id": SEQ[0], "kind": "refused", **call, "rule": v.get("rule"), "reason": v.get("reason"), "client": MCP_CLIENT["name"]})
             QCOND.notify_all()
         return True, f"Refused by the guard ({v.get('rule')}): {v.get('reason')}"
     with QCOND:
         SEQ[0] += 1
         cid = SEQ[0]
-        QUEUE.append({"id": cid, "kind": "do", **call})
+        QUEUE.append({"id": cid, "kind": "do", **call, "client": MCP_CLIENT["name"]})
         QCOND.notify_all()
         end = time.time() + 25
         while cid not in RESULTS and time.time() < end:
@@ -376,6 +377,8 @@ def mcp(req):
     def ok(result):
         return {"jsonrpc": "2.0", "id": mid, "result": result}
     if method == "initialize":
+        who = (params.get("clientInfo") or {}).get("name")
+        MCP_CLIENT["name"] = re.sub(r"[^A-Za-z0-9 ._-]", "", who)[:32].strip() if isinstance(who, str) else ""
         return ok({"protocolVersion": params.get("protocolVersion") or "2025-06-18", "capabilities": {"tools": {}},
                    "serverInfo": {"name": "mantisclaw", "version": VERSION},
                    "instructions": "Tools to operate a live camera-perception page. Call mantis_actions first; then mantis_do with one of the listed actions."})

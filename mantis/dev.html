@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>MantisClaw: cursor, input and ledger test page</title>
+<meta name="robots" content="noindex">
+<!-- A stand-alone page for working on mantis/cursor.js, chat.js and agent.js without the camera page.
+     It has a few stand-in controls and small stand-ins for Mantis.actions and Mantis.link that follow docs/DESIGN.md.
+     The link stand-in talks to a real MantisClaw server, for example the keyword one used by the tests:
+
+       MANTIS_FAKE_LLM=1 MANTIS_FAKE_DETECT=1 python3 server/mantis_server.py --token-file TOKEN_FILE --listen 127.0.0.1:8812
+       python3 tools/dev_server.py --port 8811
+       http://127.0.0.1:8811/mantisclaw/mantis/dev.html#u=http://127.0.0.1:8812&k=THE_TOKEN
+
+     tests/e2e/b_agent.js drives this page. -->
+<link rel="stylesheet" href="mantis.css">
+<style>
+/* the same variable names and values as the camera page, so both themes can be checked here */
+:root { --bg:#F7F5F0; --card:#FFFFFF; --ink:#1A1A1A; --ink-2:#5A5A5A; --ink-3:#8A8A8A; --line:#E5E2DB;
+  --accent:#8C1515; --accent-ink:#FFFFFF; --stage:#1B1915; --ok:#15803D; --warn:#B45309; --bad:#B91C1C;
+  --f-body: system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif;
+  --f-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color-scheme: light; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg:#14120E; --card:#1E1B16; --ink:#F2EEE6; --ink-2:#C3BCAF; --ink-3:#8E877B;
+    --line:#3A342C; --accent:#E2727C; --accent-ink:#14120E; --stage:#0E0D0A; --ok:#4ADE80; --warn:#FBBF24; --bad:#F87171; color-scheme: dark; }
+}
+:root[data-theme="dark"] { --bg:#14120E; --card:#1E1B16; --ink:#F2EEE6; --ink-2:#C3BCAF; --ink-3:#8E877B;
+  --line:#3A342C; --accent:#E2727C; --accent-ink:#14120E; --stage:#0E0D0A; --ok:#4ADE80; --warn:#FBBF24; --bad:#F87171; color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.55 var(--f-body); padding: 14px 16px 120px; }
+.wrap { max-width: 980px; margin: 0 auto; display: grid; gap: 16px; }
+h1 { font-size: 24px; line-height: 1.2; margin: 0; }
+h2 { font-size: 17px; margin: 0 0 8px; }
+p { margin: 0; color: var(--ink-2); max-width: 75ch; }
+code { font: 13px var(--f-mono); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+.row { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
+/* the camera page styles every button and text field like this; the input at the cursor has to hold its own against it */
+button, select, input[type="text"], input[type="url"], input[type="password"] { font: 500 14px var(--f-body); color: var(--ink); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 7px; padding: 7px 11px; }
+button { cursor: pointer; }
+select, input[type="text"], input[type="url"], input[type="password"] { width: 100%; }
+input[type="range"] { width: 180px; accent-color: var(--accent); }
+label.tg { display: inline-flex; align-items: center; gap: 6px; }
+.stage { background: var(--stage); border-radius: 10px; min-height: 220px; display: grid; place-items: center; color: #cfc9bd; }
+.grow { flex: 1 1 220px; min-width: 0; }
+.narrow { width: 150px; }
+pre { font: 12px/1.45 var(--f-mono); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px;
+  margin: 8px 0 0; overflow-x: auto; white-space: pre-wrap; }
+.filler { height: 1300px; border: 1px dashed var(--line); border-radius: 10px; display: grid; place-items: center; color: var(--ink-3); }
+#dvLink.flash { outline: 3px solid #28814a; outline-offset: 3px; }
+#dvStatus { font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>MantisClaw test page</h1>
+    <p>Stand-in controls for the agent's cursor, the input at the cursor and the ledger. Tap the green cursor at the bottom
+      right, or press <code>/</code>, and ask for something such as "depth off" or "confidence 0.7". With no server, the
+      input offers practice mode: a keyword matcher in the page, no language model.</p>
+  </header>
+
+  <section class="card" id="dvLink">
+    <h2>Agent server</h2>
+    <div class="row">
+      <label class="grow">Address <input type="url" id="dvUrl" placeholder="http://127.0.0.1:8812" autocomplete="off" spellcheck="false"></label>
+      <label class="grow">Token <input type="password" id="dvToken" autocomplete="off" spellcheck="false"></label>
+      <button type="button" id="dvConnect">Connect</button>
+      <button type="button" id="dvDisconnect">Disconnect</button>
+      <label>Theme <select id="dvTheme" class="narrow"><option value="">As the system</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <label class="tg"><input type="checkbox" id="dvMcp"> Take actions an outside agent asks for through the server's MCP endpoint</label>
+    </div>
+    <p id="dvStatus" role="status">Not connected.</p>
+  </section>
+
+  <section class="card">
+    <h2>Stand-in controls</h2>
+    <div class="row">
+      <button type="button" id="dvCam">Start the camera</button>
+      <button type="button" id="dvCamStop">Stop</button>
+      <span id="dvCamSays">The camera is off.</span>
+    </div>
+    <div class="row" id="dvOpts" style="margin-top:12px">
+      <label class="tg"><input type="checkbox" id="dvObjects" checked> Objects</label>
+      <label class="tg"><input type="checkbox" id="dvDepth" checked> Depth</label>
+      <label class="tg"><input type="checkbox" id="dvHands" checked> Hands</label>
+      <label class="tg"><input type="checkbox" id="dvMirror" checked> Mirror</label>
+      <label>Confidence &ge; <b id="dvConfVal">0.60</b> <input type="range" id="dvConf" min="0.05" max="0.95" step="0.05" value="0.6"></label>
+      <label>View <select id="dvView" class="narrow"><option value="camera">From the camera</option><option value="behind" selected>From behind</option><option value="top">From above</option></select></label>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button type="button" id="dvLook">Look around</button>
+      <span id="dvLookN">0 sweeps</span>
+      <label class="grow">Find <input type="text" id="dvFind" placeholder="cup, phone"></label>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <label>Arm skill <select id="dvSkill" class="narrow"><option value="">none</option><option>pick_up</option><option>look_at</option><option>put_down</option><option>look_around</option><option>go_home</option><option>stop</option></select></label>
+      <button type="button" id="dvArmStop">Stop the arm</button>
+      <span id="dvArmSays">The simulated arm is idle.</span>
+    </div>
+  </section>
+
+  <div class="stage">A dark stand-in for the video stage</div>
+
+  <section class="card">
+    <h2>Page state, as the model sees it</h2>
+    <pre id="dvState"></pre>
+  </section>
+
+  <div class="filler">A long stretch of page, so the control below starts off screen</div>
+
+  <section class="card">
+    <h2>Further down the page</h2>
+    <div class="row"><label>Labels <select id="dvLabels" class="narrow"><option value="hover" selected>On hover</option><option value="always">Always</option><option value="off">Off</option></select></label></div>
+  </section>
+</div>
+
+<script>
+/* ---- stand-in for mantis/actions.js: the same interface and the same action names, on a handful of controls ---- */
+(function () {
+  "use strict";
+  const Mantis = (window.Mantis = window.Mantis || {});
+  const $ = (id) => document.getElementById(id);
+  const counts = { look: 0, home: 0 };
+  let source = "none", armSays = "";
+  const SKILLS = ["pick_up", "look_at", "put_down", "look_around", "go_home", "stop"];
+  const VIEWS = { from_camera: "camera", from_behind: "behind", from_above: "top" };
+  const LABELS = { on_hover: "hover", always: "always", off: "off" };
+  const ON = { on: { type: "boolean" } };
+  const ACTIONS = [
+    { name: "start_camera", description: "Turn the webcam on.", group: "camera", params: { where: { type: "enum", values: ["live_view", "robot_view"], optional: true } }, el: "dvCam" },
+    { name: "stop_camera", description: "Turn the camera off.", group: "camera", params: {}, el: "dvCamStop" },
+    { name: "set_objects", description: "Object boxes on or off.", group: "detect", params: ON, el: "dvObjects" },
+    { name: "set_depth", description: "Depth on or off.", group: "detect", params: ON, el: "dvDepth" },
+    { name: "set_hands", description: "Hand tracking on or off.", group: "detect", params: ON, el: "dvHands" },
+    { name: "set_mirror", description: "Show the picture as a mirror, or as the camera sees it.", group: "detect", params: ON, el: "dvMirror" },
+    { name: "set_confidence", description: "How sure a detection must be to show.", group: "detect", params: { value: { type: "number", min: 0.05, max: 0.95 } }, el: "dvConf" },
+    { name: "find_things", description: "Look only for the things you name.", group: "find",
+      params: { thing: { type: "string" }, thing2: { type: "string", optional: true } }, el: "dvFind" },
+    { name: "set_view", description: "Where the 3D view looks from.", group: "world", params: { view: { type: "enum", values: Object.keys(VIEWS) } }, el: "dvView" },
+    { name: "set_labels", description: "Name labels in the 3D view: on hover, always, or off.", group: "world", params: { labels: { type: "enum", values: Object.keys(LABELS) } }, el: "dvLabels" },
+    { name: "arm_skill", description: "Make the simulated arm do one skill.", group: "arm",
+      params: { skill: { type: "enum", values: SKILLS }, target: { type: "string", optional: true } }, el: "dvSkill" },
+    { name: "arm_stop", description: "Stop the arm now.", group: "arm", params: {}, el: "dvArmStop" },
+    /* two that only this test page has: a button that counts its presses, and an action with no control to point at */
+    { name: "look_around", description: "Sweep the simulated arm to look around.", group: "arm", params: {}, el: "dvLook" },
+    { name: "go_home", description: "Send the simulated arm home (no control on this page shows it).", group: "arm", params: {}, el: null },
+  ];
+  const byName = (name) => ACTIONS.find((a) => a.name === name) || null;
+  const SAFE = /^[A-Za-z0-9 _-]+$/;
+  const NEVER = ["url", "navigate", "browse", "fetch", "download", "upload", "eval", "exec", "shell", "script", "install",
+                 "delete", "submit", "login", "password", "pay", "purchase", "email", "record", "share"];
+
+  /* the guard's rules G1 to G8, on the page side, as mantis/actions.js has them */
+  function check(name, args) {
+    const no = (rule, reason) => ({ allow: false, rule: rule, reason: reason });
+    if (typeof name !== "string" || !name) return no("G1", "the call has no action name");
+    for (const w of NEVER) if (name.toLowerCase().includes(w)) return no("G2", "actions named like '" + w + "' are never allowed");
+    const action = byName(name);
+    if (!action) return no("G1", "'" + name + "' is not an action this page offers");
+    if (args === null || args === undefined) args = {};
+    if (typeof args !== "object" || Array.isArray(args)) return no("G5", "the arguments are not an object");
+    for (const k of Object.keys(args)) if (!(k in action.params)) return no("G3", "'" + name + "' has no argument '" + k + "'");
+    for (const [k, spec] of Object.entries(action.params)) {
+      const v = args[k];
+      if (v === null || v === undefined) { if (spec.optional) continue; return no("G4", "'" + name + "' needs the argument '" + k + "'"); }
+      if (spec.type === "boolean") { if (typeof v !== "boolean") return no("G5", "'" + k + "' must be true or false"); }
+      else if (spec.type === "number") {
+        if (typeof v !== "number" || !isFinite(v)) return no("G5", "'" + k + "' must be a number");
+        if (v < spec.min || v > spec.max) return no("G6", "'" + k + "' is outside the range the page allows");
+        if (spec.integer && Math.floor(v) !== v) return no("G6", "'" + k + "' must be a whole number");
+      } else if (spec.type === "enum") {
+        if (typeof v !== "string") return no("G5", "'" + k + "' must be one of the listed words");
+        if (spec.values.indexOf(v) < 0) return no("G7", "'" + k + "' is not one of the values the page lists");
+      } else if (spec.type === "string") {
+        if (typeof v !== "string") return no("G5", "'" + k + "' must be text");
+        if (!v || v.length > 40 || !SAFE.test(v)) return no("G8", "'" + k + "' must be short plain words (no links, paths or symbols)");
+      }
+    }
+    return { allow: true, rule: "G0", reason: "allowed" };
+  }
+  function fire(el) {
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  const yes = (detail, el) => ({ ok: true, detail: detail, target: el || null });
+
+  Mantis.actions = {
+    manifest() {
+      return { version: 1, page: "mantis-dev", actions: ACTIONS.map((a) => ({ name: a.name, description: a.description, group: a.group, params: JSON.parse(JSON.stringify(a.params)) })) };
+    },
+    check: check,
+    targetFor(name) {
+      const a = byName(name);
+      return a && a.el ? $(a.el) : null;
+    },
+    async run(name, args) {
+      const v = check(name, args);
+      if (!v.allow) return { ok: false, detail: "Refused: " + v.reason + ".", target: null, rule: v.rule, reason: v.reason };
+      const a = byName(name), el = a.el ? $(a.el) : null;
+      args = args || {};
+      if (name === "go_home") { counts.home++; paint(); return yes("The arm is going home."); }
+      if (name === "look_around" || name === "start_camera" || name === "stop_camera" || name === "arm_stop") {
+        el.click();
+        return yes({ look_around: "Looking around.", start_camera: "The webcam is on.", stop_camera: "The camera is off.", arm_stop: "Stopped." }[name], el);
+      }
+      if (el.type === "checkbox") {
+        el.checked = args.on; fire(el);
+        return yes(el.parentElement.textContent.trim() + " is " + (args.on ? "on" : "off") + ".", el);
+      }
+      if (name === "set_confidence") { el.value = String(args.value); fire(el); return yes("Confidence is " + (+el.value).toFixed(2) + ".", el); }
+      if (name === "set_view") { el.value = VIEWS[args.view]; fire(el); return yes("The 3D view looks " + args.view.replace(/_/g, " ") + ".", el); }
+      if (name === "set_labels") { el.value = LABELS[args.labels]; fire(el); return yes("Labels: " + args.labels.replace(/_/g, " ") + ".", el); }
+      if (name === "find_things") {
+        el.value = [args.thing, args.thing2].filter(Boolean).join(", "); fire(el);
+        return yes("Looking for: " + el.value + ".", el);
+      }
+      if (name === "arm_skill") {
+        if ((args.skill === "pick_up" || args.skill === "look_at") && !args.target)
+          return { ok: false, detail: "Say what to " + args.skill.replace("_", " ") + ", for example the cup.", target: el };
+        el.value = args.skill;
+        armSays = "The simulated arm: " + args.skill.replace(/_/g, " ") + (args.target ? " " + args.target : "") + ".";
+        fire(el);
+        return yes(armSays, el);
+      }
+      return { ok: false, detail: "nothing to press for that", target: null };
+    },
+    state() {
+      return { source: source, objects: $("dvObjects").checked, depth: $("dvDepth").checked, hands: $("dvHands").checked,
+               mirror: $("dvMirror").checked, confidence: +$("dvConf").value,
+               view: Object.keys(VIEWS).find((k) => VIEWS[k] === $("dvView").value), labels: Object.keys(LABELS).find((k) => LABELS[k] === $("dvLabels").value),
+               finding: $("dvFind").value, sweeps: counts.look, home: counts.home, arm: armSays };
+    },
+    async frame(maxWidth) {                         // a small drawn picture stands in for the camera frame
+      const c = document.createElement("canvas");
+      c.width = Math.min(maxWidth || 512, 96);
+      c.height = 72;
+      const g = c.getContext("2d");
+      g.fillStyle = "#1b1915"; g.fillRect(0, 0, c.width, c.height);
+      g.fillStyle = "#28814a"; g.fillRect(24, 18, 40, 36);
+      return c.toDataURL("image/jpeg", 0.7).split(",")[1] || null;
+    },
+  };
+
+  function paint() {
+    $("dvState").textContent = JSON.stringify(Mantis.actions.state(), null, 1);
+    $("dvConfVal").textContent = (+$("dvConf").value).toFixed(2);
+    $("dvLookN").textContent = counts.look + (counts.look === 1 ? " sweep" : " sweeps");
+    $("dvCamSays").textContent = source === "none" ? "The camera is off." : "The webcam is on (a stand-in: no camera is opened).";
+    $("dvArmSays").textContent = armSays || "The simulated arm is idle.";
+  }
+  $("dvLook").addEventListener("click", () => { counts.look++; paint(); });
+  $("dvCam").addEventListener("click", () => { source = "webcam"; paint(); });
+  $("dvCamStop").addEventListener("click", () => { source = "none"; paint(); });
+  $("dvArmStop").addEventListener("click", () => { armSays = "The simulated arm stopped."; $("dvSkill").value = ""; paint(); });
+  document.addEventListener("input", paint);
+  document.addEventListener("change", paint);
+  $("dvTheme").addEventListener("change", () => {
+    const v = $("dvTheme").value;
+    if (v) document.documentElement.setAttribute("data-theme", v); else document.documentElement.removeAttribute("data-theme");
+  });
+  paint();
+})();
+
+/* ---- stand-in for mantis/link.js: the same interface, really calling a MantisClaw server ---- */
+(function () {
+  "use strict";
+  const Mantis = window.Mantis;
+  const $ = (id) => document.getElementById(id);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const fns = [];
+  let base = "", token = "", listenSeq = 0, after = 0;
+  const status = { mode: "none", url: "", connected: false, info: null };
+  const isLocal = (u) => /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/.test(u);
+  function changed() {
+    $("dvStatus").textContent = status.connected
+      ? "Connected to " + status.url + " (model " + ((status.info && status.info.model) || "?") + ", guard " + ((status.info && status.info.guard) || "?") + ")."
+      : "Not connected.";
+    fns.slice().forEach((fn) => { try { fn(status); } catch (e) { console.error(e); } });
+  }
+  async function call(path, init) {
+    const r = await fetch(base + path, init);
+    if (!r.ok) throw Object.assign(new Error("the server answered " + r.status), { status: r.status });
+    return r.json();
+  }
+  const auth = () => ({ Authorization: "Bearer " + token });
+  const post = (path, obj) => call(path, { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, auth()), body: JSON.stringify(obj) });
+
+  /* The page channel: tell the server what this page offers, wait for actions an outside agent asked for through the
+     server's MCP endpoint, hand each to Mantis.agent.remote and send back what happened. */
+  async function listen() {
+    const mine = ++listenSeq;
+    const live = () => mine === listenSeq && status.connected;
+    const tell = () => post("/mantis/page", { manifest: Mantis.actions.manifest(), state: Mantis.actions.state() }).catch(() => {});
+    await tell();
+    /* whatever is already waiting was asked of an earlier page: skip it */
+    try {
+      const old = await call("/mantis/events?after=" + after, { headers: auth(), signal: AbortSignal.timeout(400) });
+      (old.events || []).forEach((ev) => { after = Math.max(after, ev.id); });
+    } catch (e) { /* nothing was waiting */ }
+    window.__dvListening = true;
+    while (live()) {
+      let events = [];
+      try { events = (await call("/mantis/events?after=" + after, { headers: auth() })).events || []; }
+      catch (e) { await sleep(1000); continue; }
+      for (const ev of events) {
+        if (!live()) break;
+        after = Math.max(after, ev.id);
+        const r = await Mantis.agent.remote(ev);
+        if (ev.kind === "do") await post("/mantis/result", { id: ev.id, ok: !!r.ok, detail: String(r.detail || "") }).catch(() => {});
+        tell();
+      }
+    }
+    if (mine === listenSeq) window.__dvListening = false;
+  }
+  function setListen(on) {
+    $("dvMcp").checked = !!on;
+    if (on && status.connected) listen(); else { listenSeq++; window.__dvListening = false; }
+  }
+
+  Mantis.link = {
+    status: status,
+    async connect(url, tok) {
+      base = String(url || "").trim().replace(/\/+$/, "");
+      token = String(tok || "").trim();
+      try {
+        await call("/health");
+        const info = await call("/mantis/info", { headers: auth() });
+        Object.assign(status, { mode: isLocal(base) ? "local" : "colab", url: base, connected: true, info: info });
+        $("dvToken").value = "";                    // held in memory from here on, not left in the field
+        changed();
+        if ($("dvMcp").checked) listen();
+        return info;
+      } catch (e) {
+        Object.assign(status, { mode: "none", url: "", connected: false, info: null });
+        changed();
+        $("dvStatus").textContent = "Could not connect: " + e.message;
+        throw e;
+      }
+    },
+    disconnect() {
+      Object.assign(status, { mode: "none", url: "", connected: false, info: null });
+      token = "";
+      listenSeq++;
+      changed();
+    },
+    chat(req) {
+      const body = { text: req.text, manifest: Mantis.actions.manifest(), state: Mantis.actions.state(), history: req.history || [] };
+      if (req.image_b64) body.image_b64 = req.image_b64;
+      return post("/mantis/chat", body);
+    },
+    look(image_b64, question) {
+      return post("/mantis/look", { image_b64: image_b64 || "", question: String(question || "").slice(0, 500) });
+    },
+    on(type, fn) { if (type === "change" && typeof fn === "function") fns.push(fn); },
+    openPanel() {
+      window.__dvPanelOpened = (window.__dvPanelOpened || 0) + 1;
+      const box = $("dvLink");
+      box.scrollIntoView({ behavior: "smooth", block: "center" });
+      box.classList.add("flash");
+      setTimeout(() => box.classList.remove("flash"), 1500);
+      $("dvUrl").focus({ preventScroll: true });
+    },
+    /* test hooks, on this page only: point the stand-in somewhere else without the /health and /info round, and
+       switch the page channel on or off */
+    _set(url, tok) { if (url != null) base = String(url).replace(/\/+$/, ""); if (tok != null) token = String(tok); },
+    _listen: setListen,
+  };
+  $("dvConnect").addEventListener("click", () => Mantis.link.connect($("dvUrl").value, $("dvToken").value).catch(() => {}));
+  $("dvDisconnect").addEventListener("click", () => Mantis.link.disconnect());
+  $("dvMcp").addEventListener("change", () => setListen($("dvMcp").checked));
+
+  /* #u=<server>&k=<token>: read it, take it out of the address bar, and connect by itself only when this page and the
+     server are both on this machine. Anything else waits for the Connect button. */
+  const frag = new URLSearchParams(location.hash.replace(/^#/, ""));
+  if (frag.get("u")) {
+    $("dvUrl").value = frag.get("u");
+    $("dvToken").value = frag.get("k") || "";
+    history.replaceState(null, "", location.pathname + location.search);
+    if (isLocal(location.origin) && isLocal(frag.get("u"))) Mantis.link.connect(frag.get("u"), frag.get("k") || "").catch(() => {});
+  }
+})();
+</script>
+<script src="cursor.js"></script>
+<script src="chat.js"></script>
+<script src="agent.js"></script>
+</body>
+</html>

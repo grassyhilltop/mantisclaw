@@ -94,15 +94,36 @@ the GPU server, and shows the three numbers beside the page's own timings so the
 ```js
 Mantis.cursor.show(label)            // the labelled arrow, after tiny-ai's "bring your own AI" cursor
 Mantis.cursor.moveTo(target, {note}) // -> Promise   target: Element or {x, y} in document coordinates
-Mantis.cursor.say(text)              // speech bubble at the cursor
-Mantis.cursor.dock()
+Mantis.cursor.say(text, {tone})      // speech bubble at the cursor; tone: "error" | "thinking" | "note"
+Mantis.cursor.dock()                 // back to its resting place
+Mantis.cursor.on("aim", fn)          // the cursor is about to land on a control (the input steps aside)
 Mantis.chat.open() / .close()        // tap the cursor: a small input with a microphone button (Web Speech API)
 Mantis.agent.handle(text)            // one turn: link.chat -> for each allowed action: cursor.moveTo, actions.run
-Mantis.agent.ledger                  // [{t, kind: "did"|"refused"|"said"|"error", name, args, rule, reason, detail}]
+Mantis.agent.remote(event)           // -> Promise<{ok, detail}>   one action that arrived through the server's /mcp
+Mantis.agent.practice(on)            // keyword matching in the page, no model and no request; off once connected
+Mantis.agent.examples()              // up to 8 things to say, built from the manifest and the page's state
+Mantis.agent.ledger                  // [{t, kind: "did"|"refused"|"said"|"error", name, args, rule, reason, detail, by}]
+Mantis.agent.turns                   // the same, grouped by request, with the speed of each
+Mantis.agent.exportLedger()          // the ledger as JSON ("Copy as JSON" in the panel)
+Mantis.agent.speed                   // the last turn: model, tokens a second, server time, round trip, GPU, guard
+Mantis.agent.on("start"|"end"|"queued"|"mode", fn)
 ```
 
+Also exported: `Mantis.actions.check(name, args)` (the page's own copy of the guard's rules, run before every action,
+whoever asked for it), `Mantis.link.open()` / `.close()` (the connect panel), and for the tests `Mantis.agent.match`,
+`.renderEntry`, `.renderSpeed`, `.overlaps`, `.ledgerOpen`, `.practiceOn`, `.busy`, `.history`.
+
 Every turn is written to the ledger, and the ledger is visible on the page: what the agent did, and what was refused
-and by which rule.
+and by which rule. A second request while one is running waits its turn. A request that says look, see or describe
+and names no control goes to the vision model with the current frame (`Mantis.link.look`).
+
+**Actions from another agent.** While connected, the page keeps a channel open to its server (`POST /mantis/page`
+with its manifest and state, a long poll on `GET /mantis/events`, `POST /mantis/result`). An MCP client that holds the
+token can then call the page's actions; each one passes the server's guard and the page's own check, and the page
+shows it like any other: the cursor flies to the control, labelled with the name the client gave in the MCP handshake
+followed by "via MCP" ("Outside agent" if it gave none), and the ledger line says "asked through the MCP endpoint".
+The page cannot know what that client is or where it runs, so it does not claim it is sandboxed. That guarantee comes
+from where you run the client (see below).
 
 ## The server
 
