@@ -26,6 +26,8 @@
   --mantis-mono: var(--f-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
   --mantis-kb: 0px;                   /* height of an on-screen keyboard, set by cursor.js */
   --mantis-lift: 0px;                 /* room for something else in the bottom right corner, set by cursor.js */
+  /* also set by cursor.js: --mantis-vh, the height of the part of the window that can be seen (above an on-screen
+     keyboard), and --mantis-dock-x, where the resting cursor begins. Until then the fallbacks in the rules below hold. */
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -139,11 +141,16 @@
 
 /* ---------------------------------------------------------------- the input at the cursor */
 
+/* At most as tall as the part of the window that can be seen above it (with a phone's keyboard up, that is not much):
+   the list of exchanges gives up its height first, so the header, the examples and the field stay on screen. */
 .mantis-chat { position: fixed; right: max(12px, env(safe-area-inset-right, 0px));
   bottom: calc(76px + var(--mantis-lift) + var(--mantis-kb)); width: min(360px, calc(100vw - 24px)); z-index: 2147482700; box-sizing: border-box; display: none;
+  max-height: calc(var(--mantis-vh, 100vh) - 88px - var(--mantis-lift)); flex-direction: column;
   background: var(--mantis-bg); color: var(--mantis-ink); border: 1px solid var(--mantis-line); border-radius: 14px;
   box-shadow: var(--mantis-shadow); padding: 8px; font: 400 14px/1.45 var(--mantis-font); text-align: left; }
-.mantis-chat.mantis-open { display: block; }
+.mantis-chat.mantis-open { display: flex; }
+.mantis-chat > * { flex: none; }
+.mantis-chat > .mantis-log { flex: 0 1 auto; min-height: 0; }
 .mantis-chat *, .mantis-ledger * { box-sizing: border-box; }
 /* the tail points down at the resting cursor */
 .mantis-chat::after { content: ""; position: absolute; bottom: -6px; left: var(--mantis-tail, 70%); width: 10px;
@@ -276,14 +283,15 @@
   height: auto; margin: 0; padding: 7px 11px; font: 600 12.5px/1.3 var(--mantis-font); color: var(--mantis-ink);
   background: var(--mantis-bg); border: 1px solid var(--mantis-line); border-radius: 99px; cursor: pointer;
   box-shadow: 0 2px 10px rgba(0, 0, 0, .12); text-align: left; }
-.mantis-ledger.mantis-float button.mantis-ledger-head { max-width: calc(100vw - 190px); }
+/* never as far as the resting cursor on the same edge: the name gives way first, the counts stay */
+.mantis-ledger.mantis-float button.mantis-ledger-head { max-width: min(calc(100vw - 190px), calc(var(--mantis-dock-x, 100vw) - 40px)); }
 .mantis-ledger button.mantis-ledger-head:focus-visible { outline: 2px solid var(--mantis-green); outline-offset: 2px; }
 .mantis-ledger-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .mantis-ledger-title .mantis-short { display: none; }
-@media (max-width: 480px) {            /* a phone: the button shares the bottom edge with the cursor, so a shorter name, */
+.mantis-ledger-title.mantis-squeezed { display: none; }
+@media (max-width: 480px) {            /* a phone: the button shares the bottom edge with the cursor, so a shorter name */
   .mantis-ledger.mantis-float .mantis-ledger-title .mantis-long { display: none; }
   .mantis-ledger.mantis-float .mantis-ledger-title .mantis-short { display: inline; }
-  .mantis-ledger.mantis-float.mantis-has-tally .mantis-ledger-title { display: none; }   /* and the counts alone once there are any */
 }
 .mantis-tally { flex: none; padding: 0 7px; border-radius: 99px; font: 700 11.5px/1.6 var(--mantis-font); white-space: nowrap; }
 .mantis-tally[hidden] { display: none; }

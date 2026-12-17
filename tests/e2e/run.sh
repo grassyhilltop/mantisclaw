@@ -4,11 +4,14 @@
 # model is a keyword stand-in and the detector returns one fixed box, so no GPU is needed.
 # Needs: node with Playwright and Chromium, python3, g++, and a checkout of Fast Eyes beside this repository
 # (../fast-eyes), because the page loads its models and modules from /fast-eyes/ on the same origin.
-# Usage: tests/e2e/run.sh            Environment: A_SHOTS=none skips the screenshots a_page.js writes to docs/img.
+# Usage: tests/e2e/run.sh            Takes no screenshots: a test run leaves the repository as it was.
+#        A_SHOTS=docs/img B_SHOTS=docs/img tests/e2e/run.sh   refreshes the pictures in docs/img (a_page.js, b_page.js).
 set -uo pipefail
+export A_SHOTS="${A_SHOTS:-none}" B_SHOTS="${B_SHOTS:-none}"
 cd "$(dirname "$0")/../.."
 [ -d ../fast-eyes ] || { echo "Fast Eyes is not checked out at ../fast-eyes: git clone https://github.com/grassyhilltop/fast-eyes ../fast-eyes"; exit 2; }
-[ -x guard/mantis_guard ] || g++ -O2 -std=c++17 -o guard/mantis_guard guard/mantis_guard.cpp || exit 2
+# (re)built when missing or older than its source, so an old binary is never what the server uses
+[ -x guard/mantis_guard ] && [ guard/mantis_guard -nt guard/mantis_guard.cpp ] || g++ -O2 -std=c++17 -o guard/mantis_guard guard/mantis_guard.cpp || exit 2
 fail=0
 for t in a_page b_agent b_page; do
   echo "== tests/e2e/$t.js"

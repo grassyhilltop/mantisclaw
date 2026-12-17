@@ -11,7 +11,8 @@
    language model; agent.js), which is labelled as that for as long as it is on.
 
    The microphone uses the browser's own speech recognition (the Web Speech API); the button is hidden where the
-   browser has none. Replies can be read aloud (speechSynthesis) behind the speaker button, which starts off.
+   browser has none (a quiet line says why), and listening ends by itself after 8 s of hearing nothing. Replies can be
+   read aloud (speechSynthesis) behind the speaker button, which starts off.
    What is typed or spoken goes to Mantis.agent.handle(text) and nowhere else. */
 (function () {
   "use strict";
@@ -21,6 +22,7 @@
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition || null;
   const canSpeak = "speechSynthesis" in window && typeof window.SpeechSynthesisUtterance === "function";
   const KEEP = 3;                       // exchanges kept in view above the input
+  const HEAR_MS = 8000;                 // listening with nothing heard for this long ends by itself
   const SPEAK_KEY = "mantis.speak";
   const NEED = "Mantis needs an agent server to act.";
   const ICON = 'viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" ' +
@@ -32,7 +34,7 @@
 
   let panel = null, speedEl, logEl, needEl, needText, needBtn, practiceBtn, chipsEl, form, input, micBtn, speakBtn, hintEl;
   let isOpen = false, wired = false, linkWired = false, rec = null, listening = false, speakOn = false;
-  let hintTimer = 0, pollTimer = 0, nudgeTimer = 0, chipKey = null, speedKey = null, reopen = false, aside = false;
+  let hintTimer = 0, pollTimer = 0, nudgeTimer = 0, chipKey = null, speedKey = null, reopen = false, aside = false, opener = null;
   const shown = [];                     // the last few turns, the agent's own objects: {id, text, entries, queued, running, ...}
   const coarse = () => !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
 
@@ -58,7 +60,7 @@
     if (panel) return;
     panel = make("div", "mantis-chat");
     panel.id = "mantisChat";
-    panel.setAttribute("role", "dialog");
+    panel.setAttribute("role", "region");            // a light input beside the page, not a dialog: Tab goes on to the page
     panel.setAttribute("aria-label", "Talk to Mantis");
     panel.setAttribute("data-mantis-avoid", "");     // the cursor's speech bubble keeps clear of this
 
@@ -169,7 +171,7 @@
     needBtn.hidden = !connectTarget();
     needBtn.title = "Connect an agent server: the language model runs there";
     practiceBtn.hidden = !(agent && typeof agent.practice === "function");
-    practiceBtn.textContent = practice ? "Stop" : "Practice mode";
+    practiceBtn.textContent = practice ? "Leave practice mode" : "Practice mode";
     practiceBtn.title = practice ? "Leave practice mode" : "Try it with no server: a keyword matcher in this page, no language model";
     if (ok || practice) needEl.classList.remove("mantis-nudge");
     input.placeholder = ok ? "Ask Mantis to do something" : practice ? "Name a control, like: depth off" : "Connect a server first";
@@ -289,7 +291,7 @@
   }
   function send() {
     const text = input.value.trim();
-    if (!text) return;
+    if (!text) { hint("Type what you want the page to do, or tap one of the examples."); if (!coarse()) input.focus({ preventScroll: true }); return; }
     if (submit(text)) input.value = "";                 // not sent: the words stay in the field, nothing is lost
   }
 
@@ -320,7 +322,21 @@
       rec.maxAlternatives = 1;
     } catch (e) { rec = null; hint("Speech recognition did not start.", true); return; }
     const mine = rec;
+    /* Some browsers never answer at all (no microphone, no service, a permission prompt left open): stop after a while
+       of hearing nothing, and say so, rather than show "Listening..." for ever. Each word heard starts the wait again. */
+    let quiet = 0;
+    const wait = () => {
+      clearTimeout(quiet);
+      quiet = setTimeout(() => {
+        if (rec !== mine || sent) return;
+        failed = true;
+        try { mine.abort(); } catch (err) { /* already over */ }
+        rec = null; listening = false; paintMic();
+        hint(SPEECH_ERRORS["no-speech"], true);
+      }, HEAR_MS);
+    };
     rec.onresult = (e) => {
+      wait();
       let interim = "", gotFinal = false;
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const said = e.results[i][0] ? e.results[i][0].transcript : "";
@@ -339,6 +355,7 @@
       hint(SPEECH_ERRORS[e.error] || "Speech recognition stopped.", true);
     };
     rec.onend = () => {
+      clearTimeout(quiet);
       if (rec === mine) rec = null;
       listening = false;
       paintMic();
@@ -348,7 +365,16 @@
     listening = true;
     paintMic();
     hint("Listening\u2026", false, 0);
+    wait();
     input.focus({ preventScroll: true });
+  }
+  /* No speech recognition in this browser (Firefox, for one): the microphone button is not shown, and this says why,
+     once, instead of leaving people to wonder where the "speak" part went. */
+  let voiceNoted = false;
+  function noVoice() {
+    if (SR || voiceNoted) return;
+    voiceNoted = true;
+    hint("Voice input needs a browser with speech recognition, such as Chrome, Edge or Safari. Type instead.", false, 9000);
   }
   function stopListening() {
     if (!rec) return;
@@ -393,6 +419,8 @@
     wire();
     const c = Mantis.cursor;
     if (!isOpen) {
+      const was = document.activeElement;                // where the focus goes back to when the input closes
+      opener = was && was !== document.body && !panel.contains(was) ? was : null;
       isOpen = true;
       panel.classList.add("mantis-open");
       if (c) {
@@ -414,7 +442,8 @@
     /* the open ledger would lie under this input in a narrow window: it folds away (its button stays) */
     const agent = Mantis.agent;
     if (agent && typeof agent.overlaps === "function" && agent.overlaps(panel)) agent.openLedger(false);
-    input.focus({ preventScroll: true });
+    if (!coarse()) input.focus({ preventScroll: true });
+    noVoice();
   }
   function close() {
     aside = false;
@@ -424,8 +453,14 @@
     stopListening();
     clearInterval(pollTimer);
     panel.classList.remove("mantis-open");
-    if (panel.contains(document.activeElement)) document.activeElement.blur();
     const c = Mantis.cursor;
+    if (panel.contains(document.activeElement)) {
+      /* the focus goes back to what opened the input (the cursor, a button), not to the top of the page */
+      const back = opener && opener.isConnected ? opener : c && c.state().interactive ? c.el : null;
+      document.activeElement.blur();
+      if (back) { try { back.focus({ preventScroll: true }); } catch (e) { /* not focusable any more */ } }
+    }
+    opener = null;
     if (c) { c.awake(false); c.el.setAttribute("aria-expanded", "false"); }
     emit("close");
   }

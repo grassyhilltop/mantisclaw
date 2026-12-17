@@ -414,7 +414,7 @@ button.danger { background: #b91c1c; color: #fff; border-color: #7f1d1d; font-we
 }
 @media (max-width: 900px) { .main.world-on .duo, .main.dash .duo { grid-template-columns: minmax(0, 1fr); grid-template-areas: none; } .main.dash #world, .main.dash #worldSlot { grid-area: auto; aspect-ratio: 16 / 9; min-height: 0; } .main.dash #wristPanel, .main.dash #stage, .main.dash #tofPanel { grid-area: auto; } #duo { order: 0; } }
 </style>
-<link rel="stylesheet" href="/mantisclaw/mantis/mantis.css?v=2026-12-17c">
+<link rel="stylesheet" href="/mantisclaw/mantis/mantis.css?v=2026-12-17e">
 <style id="mantisIntroStyle">
 /* The MantisClaw card at the top: the page's own card, buttons and colours. */
 .mantis-intro { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 10px; padding: 12px 16px;
@@ -427,7 +427,7 @@ button.danger { background: #b91c1c; color: #fff; border-color: #7f1d1d; font-we
 .mantis-intro .mi-go { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .mantis-intro .mi-btn { display: inline-flex; align-items: center; gap: 8px; font: 600 15px/1.2 var(--f-body); padding: 9px 14px; border-radius: 10px;
   border: 2px solid var(--accent); background: var(--card); color: var(--ink); text-decoration: none; cursor: pointer; white-space: nowrap; }
-.mantis-intro .mi-btn.on { background: var(--accent); color: var(--accent-ink); }
+.mantis-intro kbd { font: 600 13px/1 var(--f-mono, ui-monospace, monospace); padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--ink); }
 .mantis-intro .mi-btn:hover { filter: brightness(1.08); }
 .mantis-intro .mi-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .mantis-intro .mi-foot { grid-column: 1 / -1; font-size: 13px; margin: 0; max-width: none; }
@@ -454,19 +454,18 @@ button.danger { background: #b91c1c; color: #fff; border-color: #7f1d1d; font-we
     <div>
       <h2 id="mantisIntroHead">MantisClaw <small>Fast Eyes with an agent you can talk to</small></h2>
       <p><b>Talk to this page and it works its own controls for you.</b> The agent is NVIDIA Nemotron 3.5 Bolt, running on your
-        own GPU or on a free Colab T4. It can only press this page’s controls; a guard refuses everything else.</p>
+        own GPU or on a Colab T4 GPU. It can only press this page’s controls; a guard refuses everything else.
+        To talk to it, tap the green Mantis cursor at the bottom right, or press <kbd>/</kbd>.</p>
     </div>
     <div class="mi-go">
-      <a class="mi-btn on" id="mantisIntroColab" role="button" target="_blank" rel="noopener"
-        href="https://colab.research.google.com/github/grassyhilltop/mantisclaw/blob/main/colab/mantisclaw_colab.ipynb"
-        title="Opens the notebook in Colab, in a new tab. Run its cells; the last one prints a link back to this page.">Start a free Colab GPU</a>
+      <button class="mi-btn" id="mantisIntroColab" type="button" title="How to start the notebook on a Colab GPU, with a button that opens it">Start a Colab GPU</button>
       <button class="mi-btn" id="mantisIntroLocal" type="button" title="The commands to start the model and the server on this computer, and where to paste the token">Use this computer</button>
       <button class="mi-btn" id="mantisIntroPractice" type="button" title="Practice mode: no language model. A keyword matcher picks from this page’s actions.">Try it without a model</button>
     </div>
     <p id="mantisIntroMsg" role="status" aria-live="polite"></p>
     <p class="mi-foot"><a href="https://github.com/grassyhilltop/mantisclaw" target="_blank" rel="noopener">The code, on GitHub</a> ·
       <a href="https://grassyhilltop.github.io/fast-eyes/" target="_blank" rel="noopener">The original Fast Eyes page</a> ·
-      The camera stays in this tab unless you connect a server that you started.</p>
+      Below this card is Fast Eyes as it is: its camera stays in this tab unless you connect a server that you started.</p>
   </section>
   <div class="intro" id="intro">
   <header>
@@ -4850,18 +4849,22 @@ document.addEventListener('click', function (e) {
   try { history.replaceState(history.state, '', location.pathname + location.search + (id ? '#' + encodeURIComponent(id) : '')); } catch (err) { /* the address bar stays as it was */ }
 });
 </script>
-<!-- The MantisClaw card's buttons. The first is a plain link (the notebook, in a new tab). Mantis is looked up at the
-     click, so a script that did not load only costs its own button. Messages are set as text. -->
+<!-- The MantisClaw card's buttons. The first two open the connect panel on their tab (the Colab tab says what to do there
+     and links the notebook). Mantis is looked up at the click, so a script that did not load only costs its own button.
+     Messages are set as text. -->
 <script>
 (function () {
   var byId = function (id) { return document.getElementById(id); };
   var say = function (text) { var m = byId('mantisIntroMsg'); if (m) m.textContent = text; };
-  var local = byId('mantisIntroLocal'), practice = byId('mantisIntroPractice');
-  if (local) local.addEventListener('click', function () {
-    var link = window.Mantis && window.Mantis.link;
-    if (!link || typeof link.open !== 'function') { say('The connection panel did not load. Reload the page.'); return; }
-    say(''); link.open('local');
-    var panel = byId('mantisLinkPanel'); if (panel && panel.focus) panel.focus();
+  var practice = byId('mantisIntroPractice');
+  [['mantisIntroColab', 'colab'], ['mantisIntroLocal', 'local']].forEach(function (b) {
+    var button = byId(b[0]);
+    if (button) button.addEventListener('click', function () {
+      var link = window.Mantis && window.Mantis.link;
+      if (!link || typeof link.open !== 'function') { say('The connection panel did not load. Reload the page.'); return; }
+      say(''); link.open(b[1]);
+      var panel = byId('mantisLinkPanel'); if (panel && panel.focus) panel.focus();
+    });
   });
   if (practice) practice.addEventListener('click', function () {
     var M = window.Mantis || {}, agent = M.agent;
@@ -4876,11 +4879,11 @@ document.addEventListener('click', function (e) {
 })();
 </script>
 <!-- The agent's scripts, by absolute path (the base tag points every relative path at Fast Eyes). Each attaches to window.Mantis. -->
-<script src="/mantisclaw/mantis/actions.js?v=2026-12-17c"></script>
-<script src="/mantisclaw/mantis/link.js?v=2026-12-17c"></script>
-<script src="/mantisclaw/mantis/remote.js?v=2026-12-17c"></script>
-<script src="/mantisclaw/mantis/cursor.js?v=2026-12-17c"></script>
-<script src="/mantisclaw/mantis/chat.js?v=2026-12-17c"></script>
-<script src="/mantisclaw/mantis/agent.js?v=2026-12-17c"></script>
+<script src="/mantisclaw/mantis/actions.js?v=2026-12-17e"></script>
+<script src="/mantisclaw/mantis/link.js?v=2026-12-17e"></script>
+<script src="/mantisclaw/mantis/remote.js?v=2026-12-17e"></script>
+<script src="/mantisclaw/mantis/cursor.js?v=2026-12-17e"></script>
+<script src="/mantisclaw/mantis/chat.js?v=2026-12-17e"></script>
+<script src="/mantisclaw/mantis/agent.js?v=2026-12-17e"></script>
 </body>
 </html>

@@ -117,7 +117,9 @@ whoever asked for it), `Mantis.link.open()` / `.close()` (the connect panel), an
 
 Every turn is written to the ledger, and the ledger is visible on the page: what the agent did, and what was refused
 and by which rule. A second request while one is running waits its turn. A request that says look, see or describe
-and names no control goes to the vision model with the current frame (`Mantis.link.look`).
+and names no control goes to the vision model with the current frame (`Mantis.link.look`), but only when the server
+reports a vision model (or a chat model that takes pictures); otherwise the page answers that it cannot look, and sends
+nothing. At most 4 actions a turn are carried out, or fewer if the server's policy says so.
 
 **Actions from another agent.** While connected, the page keeps a channel open to its server (`POST /mantis/page`
 with its manifest and state, a long poll on `GET /mantis/events`, `POST /mantis/result`). An MCP client that holds the
@@ -125,12 +127,18 @@ token can then call the page's actions; each one passes the server's guard and t
 shows it like any other: the cursor flies to the control, labelled with the name the client gave in the MCP handshake
 followed by "via MCP" ("Outside agent" if it gave none), and the ledger line says "asked through the MCP endpoint".
 The page cannot know what that client is or where it runs, so it does not claim it is sandboxed. That guarantee comes
-from where you run the client (see below).
+from where you run the client (see below). Reading the event channel never removes events: the server keeps the newest
+500, so a second reader cannot hide refusals from the page. A result is taken only for a call that is still waiting.
+An operator who denies an action in OpenShell (`--deny-tool`) must deny `mantis_do` too, because it carries any action's
+name in its arguments; `tools/sandbox_up.sh` does both. One token covers the page, MCP and `/v1` (see Limits in the
+README).
 
 ## The server
 
 `server/mantis_server.py` (standard library; `ultralytics` only for the detector). Every route except `/health` needs
-`Authorization: Bearer <token>`. Browser origins allowed: the origins in `policy/mantis_policy.json` and `localhost`.
+`Authorization: Bearer <token>`, checked before a body is read. JSON bodies with a repeated key or NaN are refused (400),
+and `/mcp` takes one JSON-RPC message per request (no batches). Only commands, questions, frames, MCP tool calls and
+`/v1` requests count as use for the notebook's idle release; an open page alone does not. Browser origins allowed: the origins in `policy/mantis_policy.json` and `localhost`.
 
 | Route | In | Out |
 |---|---|---|

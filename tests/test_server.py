@@ -1,0 +1,252 @@
+"""The server's HTTP behaviour that review findings pinned down, with the keyword stand-in model and fake detector.
+
+The server runs in this process on 127.0.0.1:8852 (MANTIS_TEST_PORT to change it), so the checks can also look at its
+counters.    python3 -m pytest -q tests/test_server.py
+"""
+import http.client
+import importlib.util
+import json
+import os
+import socket
+import sys
+import tempfile
+import threading
+import time
+from http.server import ThreadingHTTPServer
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PORT = int(os.environ.get("MANTIS_TEST_PORT", "8852"))
+TOKEN = "s" * 40
+MAN = json.load(open(os.path.join(ROOT, "tests", "fasteyes_manifest.json")))
+
+
+@pytest.fixture(scope="module")
+def M():
+    tok = tempfile.NamedTemporaryFile("w", suffix=".token", delete=False)
+    tok.write(TOKEN)
+    tok.close()
+    argv, sys.argv = sys.argv, ["mantis_server.py", "--token-file", tok.name]
+    env = {k: os.environ.get(k) for k in ("MANTIS_FAKE_LLM", "MANTIS_FAKE_DETECT")}
+    os.environ.update(MANTIS_FAKE_LLM="1", MANTIS_FAKE_DETECT="1")
+    try:
+        spec = importlib.util.spec_from_file_location("mantis_server_http_test", os.path.join(ROOT, "server", "mantis_server.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+    finally:
+        sys.argv = argv
+        os.unlink(tok.name)
+        for k, v in env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    srv = ThreadingHTTPServer(("127.0.0.1", PORT), mod.H)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield mod
+    srv.shutdown()
+    srv.server_close()
+    if mod.GUARD.proc is not None:
+        mod.GUARD._stop()
+
+
+def req(method, path, body=None, token=TOKEN, raw=None, timeout=70):
+    c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=timeout)
+    data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    c.request(method, path, data, headers)
+    r = c.getresponse()
+    out = r.read()
+    c.close()
+    try:
+        return r.status, json.loads(out) if out else None
+    except ValueError:
+        return r.status, out
+
+
+def rpc(method, params=None, i=1):
+    return req("POST", "/mcp", {"jsonrpc": "2.0", "id": i, "method": method, "params": params or {}})
+
+
+def page_up(manifest=MAN):
+    assert req("POST", "/mantis/page", {"manifest": manifest, "state": {}})[0] == 200
+
+
+def events(after):
+    return req("GET", "/mantis/events?after=%d" % after)[1]["events"]
+
+
+def last_id():
+    rpc("tools/call", {"name": "not_an_action_marker", "arguments": {}})
+    return events(0)[-1]["id"]
+
+
+# ---- H1: reading /mantis/events takes nothing away from another reader ------------------------------------------
+def test_a_second_reader_takes_nothing_from_the_page(M):
+    page_up()
+    seen = last_id()                                     # the page has read everything so far
+    for i in range(120):                                 # refused calls while the page is busy elsewhere
+        rpc("tools/call", {"name": "hidden_refusal_%d" % i, "arguments": {}})
+    assert len(events(seen)) == 120                      # another tab, or another token holder, reads first
+    got = events(seen)                                   # then the page
+    assert [e["name"] for e in got] == ["hidden_refusal_%d" % i for i in range(120)]
+    assert [e["id"] for e in got] == list(range(seen + 1, seen + 121))     # ids without gaps
+
+
+def test_the_queue_is_bounded_and_a_gap_shows_what_was_lost(M):
+    page_up()
+    seen = last_id()
+    n = M.QUEUE_MAX + 30
+    for i in range(n):
+        rpc("tools/call", {"name": "flood_%d" % i, "arguments": {"junk": "x" * 5000}})
+    got = events(seen)
+    assert len(got) == M.QUEUE_MAX and len(M.QUEUE) == M.QUEUE_MAX
+    assert got[0]["id"] - seen - 1 == 30                 # the reader can tell it missed 30
+    assert all(len(json.dumps(e)) < 2000 for e in got)   # a refused call's arguments are not kept when large
+
+
+# ---- M2 and nvidia F1: one call per request, read the same way by everything in front of the server -------------
+def test_batches_duplicate_keys_and_nan_are_refused_before_the_guard(M):
+    page_up()
+    seen = last_id()
+    s, b = req("POST", "/mcp", [{"jsonrpc": "2.0", "id": 1, "method": "ping"},
+                                {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "arm_skill", "arguments": {}}}])
+    assert s == 400 and b["error"]["code"] == -32600
+    dup = b'{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"set_depth","name":"arm_skill","arguments":{}}}'
+    assert req("POST", "/mcp", raw=dup)[0] == 400
+    nan = b'{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"set_confidence","arguments":{"value":NaN}}}'
+    assert req("POST", "/mcp", raw=nan)[0] == 400
+    assert req("POST", "/mantis/chat", raw=b'{"text": "depth off", "text": "x"}')[0] == 400
+    assert M.QUEUE[-1]["id"] == seen                   # none of them reached the guard or the page
+
+
+# ---- M1: a malformed manifest breaks nothing; only an answer to a waiting call is taken -------------------------
+def test_a_nameless_action_breaks_neither_tools_list_nor_chat(M):
+    bad = {"actions": MAN["actions"] + [{"description": "no name", "params": {}}, "junk",
+                                        {"name": "odd", "params": {"p": "not a spec", "q": {"type": "enum", "values": 5}}}]}
+    page_up(bad)
+    s, b = rpc("tools/list")
+    names = [t["name"] for t in b["result"]["tools"]]
+    assert s == 200 and "set_depth" in names and "odd" in names
+    s, b = req("POST", "/mantis/chat", {"text": "turn the depth off", "manifest": bad, "state": {}})
+    assert s == 200 and [a["name"] for a in b["actions"]] == ["set_depth"]
+    assert req("POST", "/mantis/chat", {"text": "depth off", "manifest": ["not", "a", "dict"], "state": {}})[0] == 200
+    page_up()
+
+
+def test_only_an_answer_to_a_waiting_call_is_taken(M):
+    page_up()
+    for i in range(50):                                  # answers nobody asked for are not kept
+        assert req("POST", "/mantis/result", {"id": 10 ** 6 + i, "ok": True, "detail": "forged"})[0] == 200
+    assert M.RESULTS == {}
+    seen = last_id()
+    out = {}
+    t = threading.Thread(target=lambda: out.update(r=rpc("tools/call", {"name": "set_depth", "arguments": {"on": False}})))
+    t.start()
+    end = time.time() + 10
+    while not [e for e in events(seen) if e["kind"] == "do"] and time.time() < end:
+        time.sleep(0.05)
+    ev = [e for e in events(seen) if e["kind"] == "do"][0]
+    req("POST", "/mantis/result", {"id": ev["id"] + 1, "ok": True, "detail": "wrong id"})
+    req("POST", "/mantis/result", {"id": ev["id"], "ok": True, "detail": "Depth is off."})
+    t.join(15)
+    assert out["r"][1]["result"]["content"][0]["text"] == "Done: Depth is off."
+    assert M.RESULTS == {} and M.WAITING == set()
+
+
+# ---- nvidia F13: what counts as use, for the notebook's idle release -------------------------------------------
+def test_an_open_page_alone_does_not_count_as_use(M):
+    M.STATS["last_request"] = 0
+    page_up()
+    events(0)
+    req("GET", "/mantis/info")
+    req("POST", "/mantis/result", {"id": 1, "ok": True})
+    rpc("initialize", {"clientInfo": {"name": "x"}})
+    rpc("tools/list")
+    assert M.STATS["last_request"] == 0
+    for use in (lambda: req("POST", "/mantis/chat", {"text": "depth off", "manifest": MAN, "state": {}}),
+                lambda: req("POST", "/mantis/detect?conf=0.3", raw=b"\xff\xd8 not really a jpeg"),
+                lambda: rpc("tools/call", {"name": "not_an_action", "arguments": {}})):
+        M.STATS["last_request"] = 0
+        use()
+        assert M.STATS["last_request"] > 0
+
+
+def test_the_events_wait_does_not_count_as_use(M):
+    page_up()
+    seen = last_id()
+    M.STATS["last_request"] = 0
+    t = threading.Thread(target=lambda: events(seen))   # the page's long wait; answered by the next event
+    t.start()
+    time.sleep(0.3)
+    M.STATS["last_request"] = 0
+    with M.QCOND:
+        M.queue_event({"kind": "refused", "name": "x", "args": {}, "rule": "G1", "reason": "test", "client": ""})
+    t.join(5)
+    assert M.STATS["last_request"] == 0
+
+
+# ---- L3: no token, no memory; a bad Content-Length is an answer, not a crash ------------------------------------
+def raw_exchange(data, wait=3.0):
+    s = socket.create_connection(("127.0.0.1", PORT), timeout=wait)
+    s.sendall(data)
+    got = b""
+    try:
+        while True:
+            chunk = s.recv(65536)
+            if not chunk:
+                return got, True                         # the server closed the connection
+            got += chunk
+    except socket.timeout:
+        return got, False
+    finally:
+        s.close()
+
+
+def test_no_token_large_body_is_answered_at_once_and_not_read(M):
+    t = time.time()
+    got, closed = raw_exchange(b"POST /mantis/chat HTTP/1.1\r\nHost: x\r\nContent-Length: 8000000\r\n\r\n" + b"a" * 1000)
+    assert got.startswith(b"HTTP/1.1 401") and closed and time.time() - t < 2.5
+
+
+def test_bad_content_length_gets_400(M):
+    got, closed = raw_exchange(b"POST /mantis/chat HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer " + TOKEN.encode() +
+                               b"\r\nContent-Length: abc\r\n\r\n")
+    assert got.startswith(b"HTTP/1.1 400") and closed
+
+
+def test_after_a_wrong_token_the_same_connection_still_serves(M):
+    body = json.dumps({"text": "depth off", "manifest": {"actions": []}, "state": {}}).encode()
+    one = lambda tok: (b"POST /mantis/chat HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer " + tok.encode() +
+                       b"\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
+    s = socket.create_connection(("127.0.0.1", PORT), timeout=5)
+    s.sendall(one("not-the-token-not-the-token-xx"))
+    time.sleep(0.5)
+    first = s.recv(65536)
+    s.sendall(one(TOKEN))
+    time.sleep(0.5)
+    second = s.recv(65536)
+    s.close()
+    assert first.startswith(b"HTTP/1.1 401") and second.startswith(b"HTTP/1.1 200")
+
+
+def test_a_silent_connection_is_closed(M, monkeypatch):
+    monkeypatch.setattr(M.H, "timeout", 1)
+    got, closed = raw_exchange(b"POST /mantis/chat HTTP/1.1\r\nHost: x\r\n", wait=4)   # headers never finished
+    assert closed and got == b""
+
+
+# ---- L9: replies that claim an action without a call ------------------------------------------------------------
+def test_claims_without_a_call_are_recognised(M):
+    for s in ("Done: depth off.", " done", "OK, done.", "... [did: set_depth]", "The depth map is now off.",
+              "I've turned the depth map off for you.", "Sure! Done.", "**Done** - depth off", "Depth: off \u2705",
+              "I have set the confidence to 0.8.", "I stopped the camera."):
+        assert M.CLAIMS_DONE.match(s), s
+    for s in ("I cannot open YouTube.", "Doner kebab is not a control here.", "That is outside what I can do.", "",
+              "Should I stop the camera?", "Which object should I pick up?", "I can't turn the lights on here.",
+              "Do you want me to set the confidence to 0.8?", "I have no control for that."):
+        assert not M.CLAIMS_DONE.match(s), s

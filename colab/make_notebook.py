@@ -1,7 +1,7 @@
 """Write colab/mantisclaw_colab.ipynb: a MantisClaw agent server on a Colab GPU, from an empty VM, timed step by step.
 
 Usage: python3 colab/make_notebook.py [--model TAG] [--idle-min N] [--cap-min N] [--ref BRANCH] [--no-artifacts] [--out PATH]
-The options exist to write a test copy; the committed notebook uses the defaults (free T4).
+The options exist to write a test copy; the committed notebook uses the defaults (a T4).
 """
 from __future__ import annotations
 
@@ -34,7 +34,8 @@ CELLS = [
 # MantisClaw on a Colab GPU: an agent for your camera page in about two minutes
 
 Run this notebook top to bottom (**Runtime > Run all**). It turns an empty Colab GPU into a MantisClaw agent server and
-prints a link back to the MantisClaw page. The free **T4** GPU is enough.
+prints a link back to the MantisClaw page. A **T4** GPU is enough. Use a **paid runtime** (Pay As You Go or Pro):
+Colab's FAQ does not allow free runtimes to be used mainly through another web UI, which is what the page does.
 
 | Step | What happens |
 |---|---|
@@ -61,18 +62,20 @@ gets no shell, browser or network tool. This is an allowlist enforced by the ser
 cannot run NVIDIA OpenShell (it blocks the Linux features OpenShell needs). The last section shows how to put a full
 NemoClaw sandbox in front of this server from a machine that runs Docker.
 
-**Secrets:** none needed. **Cost:** free on the free tier; a paid T4 uses about 1.2 compute units an hour.
+**Secrets:** none needed. **Cost:** a T4 uses about 1.3 compute units (roughly $0.13) an hour; the notebook releases the
+VM after 30 minutes without use and at a hard cap.
 """),
     md("## 1. Settings, the time limit, the GPU"),
     code(f'''
 MODEL = "{A.model}"       # turns words into page actions. Bolt E2B: text only, 4 GB, the fastest on a T4.
 VISION_MODEL = "{A.vision_model}"  # answers questions about the camera picture (step 5). "none" to skip.
 DRAFT = "auto"                       # NVIDIA's DFlash drafter for Bolt E4B. auto: off on a T4, where it is slower (48 against 28
-                                     # tokens a second), on for newer GPUs, where it helps (L4: 70 against 61). Or 0 (off), -1 (on)
+                                     # tokens a second), on for newer GPUs, where it helps (L4, llama.cpp: 74 against 64). Or 0 (off), -1 (on)
 DETECTOR = "yolo26n.pt"              # the detector for step 5 ("none" to skip it)
 PREBUILT = {not A.no_artifacts}                      # use the ready-made CUDA kernel cache and TensorRT engine when this VM matches
 CAP_MIN = {A.cap_min}                        # the VM releases itself this many minutes from now, whatever happens
-IDLE_MIN = {A.idle_min}                        # ... or after this many minutes without a request from your page
+IDLE_MIN = {A.idle_min}                        # ... or after this many minutes without a command, a detection frame or an MCP call
+                                     # (an open page alone does not count)
 CTX = 8192                           # context window: the agent's prompts are small, and a small window is faster to set up
 REF = "{A.ref}"
 ART = "https://raw.githubusercontent.com/grassyhilltop/mantisclaw/artifacts/t4"
@@ -85,8 +88,8 @@ def done(step, t):
 def sh(cmd, **kw):
     return subprocess.run(cmd, shell=True, capture_output=True, text=True, **kw)
 if not os.path.exists("/content/.cap_armed"):
-    subprocess.Popen(["bash", "-c", f"sleep {{CAP_MIN * 60}}; python3 -c 'from google.colab import runtime; runtime.unassign()'"],
-                     start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.Popen(["bash", "-c", f"sleep {{CAP_MIN * 60}}; date -u; python3 -c 'from google.colab import runtime; runtime.unassign()'"],
+                     start_new_session=True, stdout=open("/content/cap.log", "ab"), stderr=subprocess.STDOUT)   # what it did, for checking
     open("/content/.cap_armed", "w").write(str(time.time()))
 print(f"time limit armed: this VM releases itself in {{CAP_MIN}} minutes")
 gpu = sh("nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader").stdout.strip()
@@ -135,7 +138,8 @@ def prebuilt():    # in the background: the ready-made kernel cache and detector
 
 threads = [threading.Thread(target=tunnel, daemon=True)] + ([threading.Thread(target=prebuilt, daemon=True)] if PREBUILT and gpu else [])
 for th in threads + [threading.Thread(target=tools, daemon=True)]: th.start()
-print("PASS" if mib >= need else f"FAIL: these models need about {{need}} MiB of GPU memory and this runtime has {{mib}}. Runtime > Change runtime type > T4 GPU.")
+assert mib >= need, f"FAIL: these models need about {{need}} MiB of GPU memory and this runtime has {{mib}}. Runtime > Change runtime type > T4 GPU."
+print("PASS")
 '''),
     md("## 2. MantisClaw and its guard"),
     code(r'''
@@ -146,7 +150,8 @@ subprocess.run(["g++", "-O2", "-std=c++17", "-o", "/content/mantisclaw/guard/man
 r = subprocess.run(["python3", "-m", "pytest", "-q", "/content/mantisclaw/tests/test_guard.py"], capture_output=True, text=True)
 print(r.stdout.strip().splitlines()[-1])
 done("fetch MantisClaw and build the guard", t)
-print("PASS" if r.returncode == 0 else "FAIL")
+assert r.returncode == 0, "FAIL: the guard's tests did not pass; the server is not started with it\n" + r.stdout[-2000:] + r.stderr[-1000:]
+print("PASS")
 '''),
     md("""
 ## 3. Ollama and the model
@@ -158,7 +163,7 @@ the CUDA kernels already compiled (a first load of a few seconds instead of abou
 """),
     code(r'''
 t = time.time()
-for _ in range(40):            # the prebuilt files say which Ollama version they were made with; wait a moment for that
+for _ in range(140):           # the prebuilt files say which Ollama version they were made with; wait for that (their download times out at 30 s)
     if "man" in BG or "art_note" in BG or len(threads) < 2: break
     time.sleep(0.25)
 OLLAMA_VERSION = (BG.get("man") or {}).get("ollama", "")      # empty: the current release
@@ -232,7 +237,8 @@ for _ in range(40):
 a, b = status(URL + "/mantis/info"), status(URL + "/mantis/info", TOKEN)
 done("start the server and the tunnel", t)
 print(f"without the token: HTTP {a}   with the token: HTTP {b}")
-print("PASS" if (a, b) == (401, 200) else "FAIL")
+assert (a, b) == (401, 200), "FAIL: the server must refuse a request without the token and answer one with it; no link is printed"
+print("PASS")
 TOTAL = time.time() - T0
 print(f"\n=== Time to agent: {TOTAL:.0f} s from the first cell ===")
 for k, v in STEPS.items(): print(f"  {v:7.1f} s  {k}")
@@ -291,15 +297,18 @@ if DETECTOR != "none":
 print(sh("ollama ps; nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader; free -m | sed -n 2p").stdout)
 print("PASS" if DETECTOR == "none" or (info.get("detector") or {}).get("state") == "ready" else "FAIL: see /content/mantis_server.log")
 '''),
-    md("## 6. Self-test, then keep serving\n\nEight spoken-style commands through the server: the right action must come back, and out-of-scope requests must produce no action."),
+    md("## 6. Self-test, then keep serving\n\nThe 32 spoken-style requests of the command eval, with the page's own 18 actions: the right action must come back, and out-of-scope requests must produce no action (Bolt E2B on a T4 got 30 of 32). Below 28 the cell says FAIL; the agent keeps running either way, so that the next cell can release the VM."),
     code(r'''
-r = subprocess.run(["python3", "tests/eval_commands.py", "http://127.0.0.1:8765", tok_path, "tests/example_manifest.json", "tests/example_cases.json",
+r = subprocess.run(["python3", "tests/eval_commands.py", "http://127.0.0.1:8765", tok_path, "tests/fasteyes_manifest.json", "tests/fasteyes_cases.json",
                     "/content/mantis_selftest.json"], cwd="/content/mantisclaw", capture_output=True, text=True)
-print(r.stdout[-2500:])
+print(r.stdout[-4000:] + r.stderr[-1500:])
+try: s = json.loads(r.stdout.strip().splitlines()[-1])
+except Exception: s = {}
+print("PASS" if s.get("passed", 0) >= 28 else f"FAIL: {s['passed']} of {s['total']} right, 28 expected (every answer is in /content/mantis_selftest.json)" if s else "FAIL: the eval did not finish (its output is above)")
 '''),
     md("""
 Leave the next cell running while you use the page. It prints a line every five minutes and **releases the VM** after
-`IDLE_MIN` minutes without a request from your page. Interrupt it to keep the VM without the idle release (the time
+`IDLE_MIN` minutes without a command, a question, a detection frame or an MCP call (a page left open does not count). Interrupt it to keep the VM without the idle release (the time
 limit from step 1 still applies).
 """),
     code(r'''
@@ -323,14 +332,16 @@ runtime.unassign()
 ## A NemoClaw sandbox in front of this server (from a machine that runs Docker)
 
 The server above also answers as a model endpoint (`<address>/v1`) and as an MCP server (`<address>/mcp`). On a Linux
-machine or cloud container with Docker, this gives you an OpenClaw agent inside an NVIDIA OpenShell sandbox whose only
-way to act is the page's actions:
+machine or cloud container with Docker, this gives you an OpenClaw agent inside an NVIDIA OpenShell sandbox with the
+page's actions as its MCP tools. It keeps its own shell and file tools, which OpenShell confines; its network reaches
+NemoClaw's baseline hosts, this model route and `/mcp`. The page's actions are its only tools that reach the page.
+`tools/sandbox_up.sh <address> [action to deny ...]` does the steps below in one command:
 
 ```bash
 export NEMOCLAW_DISABLE_TELEMETRY=1 COMPATIBLE_API_KEY='<token>' MANTIS_TOKEN='<token>'
 git clone https://github.com/grassyhilltop/mantisclaw && cd mantisclaw
 ENDPOINT_URL=<address>/v1 MODEL=bolt-e4b-fast SANDBOX=mantis TIER=restricted nemoclaw/setup_container.sh
-nemoclaw mantis mcp add mantis --url <address>/mcp --env MANTIS_TOKEN        # add --deny-tool <action> to forbid single actions
+nemoclaw mantis mcp add mantis --url <address>/mcp --env MANTIS_TOKEN        # --deny-tool <action> --deny-tool mantis_do forbids an action
 nemoclaw mantis agent --agent main -m "Using the mantis tools, turn the depth map off and set the confidence to 0.8."
 ```
 

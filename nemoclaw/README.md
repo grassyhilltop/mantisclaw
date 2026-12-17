@@ -47,7 +47,7 @@ The memory margin is about 700 MiB: a larger context, or an image in the prompt,
 | The agent can be talked to, one turn at a time and in the terminal chat | replies recorded | `container/agent_runs_*.json`, `container/tui_chat_excerpt.txt` |
 | A model on a Colab GPU can serve a sandbox elsewhere | sandbox onboarded against the tunnel in 68 to 78 s | `container/nemoclaw-onboard-remote*.log` |
 | An existing sandbox can be pointed at a new Colab session | `nemoclaw inference set`, 64 s, agent answers | `container/transcripts_remote_bolt_e2b_t4.jsonl.gz` (session `poc-repoint`) |
-| The notebook runs from an empty Colab VM | every step PASS on a T4 with the small model | `colab/nemoclaw_bolt_colab.executed_t4_e2b.ipynb` |
+| The notebook runs top to bottom on Colab | every step PASS on a T4 with the small model, but on a VM that already had the model: the file shows a 1 s download and a long-prompt time of 0.0 s, which the check accepted. MantisClaw's own notebook was timed from empty VMs (main README) | `colab/nemoclaw_bolt_colab.executed_t4_e2b.ipynb` |
 
 ### The policy, as measured
 
@@ -99,7 +99,7 @@ session `push1`).
    too small for the 74B model.
 3. **Colab reclaims a VM that only serves.** The L4 was taken back about 20 minutes after the last contact through
    Colab's own API, in the middle of an agent task; traffic through the tunnel does not count as activity. In the
-   notebook the serving cell keeps the VM busy. From the CLI, `colab/serve_sync.sh` keeps contact and copies the logs
+   notebook the serving cell keeps the VM busy. From the CLI, `nemoclaw/colab/serve_sync.sh` keeps contact and copies the logs
    back; without it the first L4's own logs were lost (`colab_l4_bolt_74b/colab_runlog.md`).
 4. **The 74B model does not run on Apple Silicon** (Ollama's model page), so a Mac can host the sandbox but not the model.
 5. **CPU-only is possible and slow.** OpenClaw sends about 25,000 tokens on every first turn. The 4 GB model takes

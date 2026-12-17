@@ -6,7 +6,10 @@
                                        Mantis.actions.targetFor(name, args) (or stay put if there is none), then
                                        await Mantis.actions.run(name, args)
                                     3. for each action the guard refused: a ledger line with its rule and reason
-                                    4. say the model's reply, or a short summary when it sent none
+                                    4. say the model's reply, or the page's own summary of what was done when it
+                                       sent none or something was refused (never "Done" above a refusal)
+                                    At most 4 actions a turn are carried out (fewer if the server's policy says so),
+                                    whatever the server sent; the rest are refused here as rule G9.
                                     Turns run one at a time: a request made while another is running waits its turn.
                                     A request to look, see or describe goes to Mantis.link.look with the current
                                     frame when the server has a vision model (and names no action of the page).
@@ -35,6 +38,7 @@
   if (Mantis.agent) return;
 
   const LOCAL_LABEL = "Mantis \u00b7 AI";
+  const OFFLINE_LABEL = "Mantis \u00b7 not connected";   // no server and no practice mode: nothing here can answer yet
   const PRACTICE_FLAG = "Mantis \u00b7 practice mode";
   const PRACTICE_LABEL = "Practice mode: keyword matching, no language model";
   /* An action that arrives through the server's MCP endpoint comes from some other agent that holds the token. The page
@@ -50,7 +54,8 @@
                      "what it refuses is listed here with its rule.";
   const HISTORY_TURNS = 6;
   const MAX_TURNS = 60;                 // kept in memory and in the panel
-  const MAX_ACTIONS = 4;                // a turn's cap when no server has sent its policy (policy/mantis_policy.json)
+  const MAX_ACTIONS = 4;                // a turn's cap (policy/mantis_policy.json); a server may ask for fewer, never more
+  const REVEAL_MS = 12000;              // a ledger that opened by itself on a refusal folds again after this long
   const REMOTE_HOLD_MS = 12000;         // the cursor keeps the outside agent's name this long after its last action
   const REMOTE_GROUP_MS = 20000;        // actions it asks for within this time are listed as one group
   const PICTURE = /\b(look|looking|see|seeing|what\s+is|what's|what\s+are|describe)\b/i;   // the request is about the picture
@@ -64,7 +69,7 @@
   const turns = [];
   let history = [];
   let seq = 0, queue = Promise.resolve(), waiting = 0, dockTimer = 0, busy = false;
-  let practiceOn = false, driver = "local", driverTimer = 0, lastSpeed = null, linkWired = false;
+  let practiceOn = false, driver = "local", driverTimer = 0, lastSpeed = null, lastTurn = null, linkWired = false;
 
   const listeners = { queued: [], start: [], entry: [], end: [], mode: [] };
   function on(type, fn) {
@@ -89,9 +94,11 @@
     const info = linkInfo(), g = info && info.gpu;
     return typeof g === "string" && g.trim() ? clip(g.split("\n")[0].split(",")[0].trim(), 40) : "";
   }
+  /* How many actions one turn may carry out. The page holds to the policy's limit whatever a server says: a broken or
+     hostile server could claim any number and send that many actions. */
   function maxActions() {
     const info = linkInfo(), p = info && info.policy;
-    return p && isNum(p.max_actions_per_turn) && p.max_actions_per_turn > 0 ? Math.floor(p.max_actions_per_turn) : MAX_ACTIONS;
+    return p && isNum(p.max_actions_per_turn) && p.max_actions_per_turn > 0 ? Math.min(MAX_ACTIONS, Math.floor(p.max_actions_per_turn)) : MAX_ACTIONS;
   }
   function wireLink() {
     const l = Mantis.link;
@@ -132,7 +139,18 @@
   }
   function refusalLine(e) {
     if (e.rule === "page") return "Refused " + e.name + ": " + (e.reason || "the page said no");
-    return "Refused " + e.name + (e.rule ? " (rule " + e.rule + ")" : "") + (e.reason ? ": " + e.reason : "");
+    return "Refused " + e.name + (e.rule ? " (rule " + e.rule + ")" : "") + (e.reason ? ": " + e.reason + rangeOf(e) : "");
+  }
+  /* A number out of range (rule G6): the guard's reason does not say the range, the page's manifest does. Shown after
+     the reason, which stays word for word what the guard said. */
+  function rangeOf(e) {
+    if (!e || e.rule !== "G6" || !e.args || typeof e.args !== "object") return "";
+    const a = (pageManifest().actions || []).find((x) => x && x.name === e.name), params = (a && a.params) || {};
+    const bits = Object.keys(e.args).filter((k) => {
+      const p = params[k], v = e.args[k];
+      return p && p.type === "number" && isNum(p.min) && isNum(p.max) && isNum(v) && (v < p.min || v > p.max);
+    }).map((k) => params[k].min + " to " + params[k].max);
+    return bits.length ? ": " + bits.join(", ") : "";
   }
   /* Why a turn failed, in words a person can act on. link.js gives its errors a code; a page with another link script
      may only give a status number or the browser's own wording for a request that never arrived. */
@@ -159,6 +177,7 @@
 
   const SKIP = ["set", "toggle", "run", "do"];              // words of an action's name that need not be said
   const OFF = ["off", "stop", "disable", "hide"];           // any of these makes an on/off argument false
+  const ON = ["on", "show", "enable"];
   const wordsOf = (s) => String(s == null ? "" : s).toLowerCase().match(/[a-z0-9]+/g) || [];
   /* The same matching as the server's stand-in for the model (fake_llm in server/mantis_server.py): an action is
      picked when every word of its name, less the words above, is in the text. An on/off argument is true unless a word
@@ -194,6 +213,36 @@
   function pageState() {
     const a = Mantis.actions;
     try { return (a && typeof a.state === "function" && a.state()) || {}; } catch (e) { return {}; }
+  }
+  /* The matcher sets every on/off argument of a request the same way. So when one request has both an on word and an
+     off word ("turn the depth map on and hide hands") and a picked action takes such an argument, practice mode does
+     not guess: it does nothing and asks for one switch at a time. */
+  function mixedSwitches(text, calls) {
+    const words = wordsOf(text);
+    return calls.some((c) => c.args && typeof c.args === "object" && Object.keys(c.args).some((k) => typeof c.args[k] === "boolean")) &&
+           ON.some((w) => words.indexOf(w) >= 0) && OFF.some((w) => words.indexOf(w) >= 0);
+  }
+  const HELP = /\b(help|what can (you|i) (do|say|ask)|what do you (know|understand))\b/i;
+  const NEEDS_MODEL = /\b(find|pick|put|look|see|describe|what|who|where|which|how|why|count)\b/i;
+  /* What practice mode says when it found nothing to do: what it knows if asked, that a model is needed for what it
+     cannot do, else how it works. "What it knows" is read from the manifest: the words of each action's name it can
+     carry out on its own (it never fills free text), with the choices or a number where the action needs one. */
+  function practiceReply(text) {
+    const ex = examples()[0] || "turn the depth map on";
+    if (HELP.test(text)) {
+      const known = (pageManifest().actions || []).filter((a) => a && typeof a.name === "string" &&
+        Object.keys(a.params || {}).every((p) => a.params[p] && (a.params[p].optional || a.params[p].type !== "string"))).map((a) => {
+        const name = wordsOf(a.name).filter((w) => SKIP.indexOf(w) < 0).join(" "), ps = a.params || {};
+        const how = Object.keys(ps).map((p) => ps[p].type === "number" ? "a number" : ps[p].type === "enum" && !ps[p].optional ?
+          (ps[p].values || []).slice(0, 3).map((v) => String(v).replace(/_/g, " ")).join(" / ") : "").filter(Boolean);
+        return name + (how.length ? " (" + how.join(", ") + ")" : "");
+      });
+      return "Practice mode matches words, not meaning. Name a control and say on or off, a number or a choice, for example \u201c" + ex + "\u201d. " +
+             "It knows: " + known.join("; ") + ".";
+    }
+    if (NEEDS_MODEL.test(text)) return "That needs the language model: connect a server. Practice mode only knows the names of this page\u2019s controls, " +
+                                       "for example \u201c" + ex + "\u201d.";
+    return "No control of this page matched those words. Practice mode matches words, not meaning: try \u201c" + ex + "\u201d, or ask \u201cwhat can you do?\u201d";
   }
   /* Would the page take this call? Its own check when it has one, else: every argument that is not optional is there. */
   function passes(call, manifest) {
@@ -232,7 +281,7 @@
     { needs: ["set_confidence", "value"], text: (s) => (s.confidence >= 0.75 ? "lower confidence to 0.4" : "raise confidence to 0.8") },
     { needs: ["set_hands", "on"], text: (s) => (s.hands === true ? "hide hands" : "show hands") },
     { needs: ["arm_skill", "skill", "pick_up"], text: "pick up the teddy" },
-    { text: "what do you see?" },
+    { when: () => seesPictures(), text: "what do you see?" },   // only where a model on the server can see the picture
     { needs: ["set_view", "view", "from_above"],
       text: (s) => (((s.world_view && s.world_view.view) || s.view) === "from_above" ? "view from behind" : "view from above") },
     { needs: ["set_objects", "on"], text: (s) => (s.objects === false ? "turn objects on" : "turn objects off") },
@@ -296,7 +345,7 @@
       if (e.kind === "refused") {
         if (e.rule === "page") why.appendChild(make("span", "mantis-rule", "the page"));
         else if (e.rule) why.appendChild(make("span", "mantis-rule", "rule " + clip(String(e.rule), 8)));
-        why.appendChild(document.createTextNode(clip(e.reason || "not allowed", 200)));
+        why.appendChild(document.createTextNode(clip((e.reason || "not allowed") + (e.reason ? rangeOf(e) : ""), 200)));
         if (e.checked === "page" && e.rule !== "page") why.appendChild(make("span", "mantis-checked", " (checked by the page itself)"));
         li.appendChild(why);
       } else if (e.detail) {
@@ -356,7 +405,7 @@
     };
     if (s.tokens_per_s != null) stat(String(s.tokens_per_s), "tokens/s", "How fast the model wrote its answer");
     if (s.server_ms != null) stat(fmtMs(s.server_ms), "server", "The whole request on the server: model and guard");
-    if (s.round_ms != null) stat(fmtMs(s.round_ms), "round trip", "From sending the request to having the answer, measured in this page");
+    if (s.round_ms != null) stat(fmtMs(s.round_ms), "round trip", "From sending the request to having the answer: the network both ways and the server, as the browser timed it");
     if (row.childNodes.length) box.appendChild(row);
     const what = [];
     if (s.model) what.push((s.vision ? "vision model " : "model ") + s.model);
@@ -414,8 +463,8 @@
     } catch (e) { return false; }
   }
 
-  let root = null, headBtn, bodyEl, scrollEl, listEl, emptyEl, didTally, refusedTally, copyBtn, copyNote, isOpen = false, floating = true;
-  let copyTimer = 0;
+  let root = null, headBtn, titleEl, bodyEl, scrollEl, listEl, emptyEl, didTally, refusedTally, copyBtn, copyNote, isOpen = false, floating = true;
+  let copyTimer = 0, revealTimer = 0;
   function mount(host) {
     if (root) root.remove();
     floating = !host;
@@ -426,7 +475,7 @@
     headBtn.setAttribute("aria-expanded", "false");
     headBtn.setAttribute("aria-controls", "mantisLedgerBody");
     headBtn.title = "What the agent did, and what was refused";
-    const title = make("span", "mantis-ledger-title");
+    const title = titleEl = make("span", "mantis-ledger-title");
     title.appendChild(make("span", "mantis-long", "What the agent did"));
     title.appendChild(make("span", "mantis-short", "Agent ledger"));
     headBtn.appendChild(title);
@@ -476,26 +525,41 @@
   }
   function setOpen(yes) {
     if (!root) return;
+    clearTimeout(revealTimer);                               // opened or closed on purpose: no folding by itself
     isOpen = !!yes;
     root.classList.toggle("mantis-open", isOpen);
     bodyEl.hidden = !isOpen;
     headBtn.setAttribute("aria-expanded", String(isOpen));
     if (isOpen) scrollEl.scrollTop = scrollEl.scrollHeight;
   }
+  /* On a narrow window the button keeps clear of the resting cursor (mantis.css): its name then gives way to the
+     counts, and is left out rather than cut to "A\u2026". */
+  function fitTitle() {
+    if (!root) return;
+    titleEl.classList.remove("mantis-squeezed");
+    if (titleEl.scrollWidth > titleEl.clientWidth + 1) titleEl.classList.add("mantis-squeezed");
+  }
+  window.addEventListener("resize", () => fitTitle());
   /* Does the open list lie over (or under) this element? Only a floating ledger can. */
   function overlaps(el) {
     if (!root || !isOpen || !floating || !el) return false;
     const a = bodyEl.getBoundingClientRect(), b = el.getBoundingClientRect();
     return b.width > 0 && b.height > 0 && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
   }
-  /* A refusal opens the panel by itself, so it cannot be missed. Not in a narrow window, where the open panel would
-     cover the control the cursor is pointing at and most of the page: there the bubble at the cursor and the red count
-     on the panel's button show it. And not where it would lie on top of the open input. */
+  /* A refusal opens the panel by itself, so it cannot be missed, and folds it again after REVEAL_MS unless the person
+     has the pointer or the focus in it. Not while the input is open: its list already shows the refusal. Not in a
+     narrow window, where the open panel would cover the control the cursor is pointing at and most of the page: there
+     the bubble at the cursor and the red count on the panel's button show it. And not where it would lie on top of the
+     open input or the cursor. */
   function reveal() {
     if (!root || isOpen) return;
     if (floating && (document.documentElement.clientWidth || window.innerWidth) < 640) return;
+    if (Mantis.chat && Mantis.chat.isOpen) return;
     setOpen(true);
-    if (overlaps(document.getElementById("mantisChat")) || coversCursor()) setOpen(false);
+    if (overlaps(document.getElementById("mantisChat")) || coversCursor()) { setOpen(false); return; }
+    revealTimer = setTimeout(() => {
+      if (isOpen && !root.matches(":hover") && !root.contains(document.activeElement)) setOpen(false);
+    }, REVEAL_MS);
   }
   /* Is the cursor out on the page, pointing at something that the open list now lies over? */
   function coversCursor() {
@@ -521,6 +585,7 @@
     refusedTally.textContent = refused + " refused";
     refusedTally.hidden = !refused;
     root.classList.toggle("mantis-has-tally", did + refused > 0);
+    fitTitle();
     emptyEl.hidden = turns.length > 0;
     copyBtn.disabled = turns.length === 0;
     listEl.textContent = "";
@@ -547,7 +612,16 @@
 
   function showLabel() {
     const c = Mantis.cursor;
-    if (c) c.show(driver === "remote" ? remoteLabel() : practiceActive() ? PRACTICE_FLAG : LOCAL_LABEL);
+    if (c) c.show(driver === "remote" ? remoteLabel() : practiceActive() ? PRACTICE_FLAG : connected() ? LOCAL_LABEL : OFFLINE_LABEL);
+    fitTitle();                                              // the cursor's name tag changed width, and with it the room left
+  }
+  /* What a turn ends with, said at the cursor: unless the input is open and the cursor did not go to a control for it.
+     The input's own list already shows the same lines; a bubble earns its place only beside the control that was
+     pressed, and elsewhere it would only repeat them over the page. */
+  function sayAtCursor(text, opts, went) {
+    const c = Mantis.cursor, chat = Mantis.chat;
+    if (!c) return;
+    if (chat && chat.isOpen && !went) c.hush(); else c.say(text, opts);
   }
   function setDriver(who) {
     clearTimeout(driverTimer);
@@ -567,6 +641,13 @@
     const info = linkInfo();
     return !!(info && Array.isArray(info.model_capabilities) && info.model_capabilities.indexOf("vision") >= 0);
   }
+  /* Can anything on the connected server look at the camera picture: its vision model, or a chat model that takes one? */
+  function seesPictures() {
+    const info = linkInfo();
+    return !!(info && (info.vision_model || acceptsImages()));
+  }
+  const NO_VISION = "This server has no vision model right now, so I cannot describe the picture. In the Colab notebook, " +
+                    "step 5 adds one; a server of your own takes one with --vision-model.";
   /* Is this a request to describe the picture? "look around" and "look at the cup" are not: they name something the
      page can do (an action, or one of an action's listed choices), so they go to the model as an ordinary request. */
   function wantsLook(text) {
@@ -581,6 +662,34 @@
         return SEE.test(words) && said.indexOf(" " + words + " ") >= 0;
       });
     }));
+  }
+
+  /* The round trip as the browser's network timing has it: from sending the request to the last byte of the answer,
+     that is the network both ways and the server. The page's own clock would also count the time this tab's own
+     models held the main thread before the answer could be read, which looks like a slow network or GPU. */
+  const netTimes = [];
+  try {
+    new PerformanceObserver((list) => {
+      list.getEntries().forEach((e) => {
+        if (!/\/mantis\/(chat|look)$/.test(String(e.name).split("?")[0])) return;
+        netTimes.push({ start: e.startTime, took: e.duration });
+        if (netTimes.length > 8) netTimes.shift();
+      });
+    }).observe({ type: "resource" });
+  } catch (e) { /* no resource timings in this browser: the page's own clock stays */ }
+  /* The browser hands the timing over a moment after the answer: look for it for up to a second after the turn. */
+  async function networkRound(turn, sentAt, gotAt) {
+    for (let i = 0; i < 20; i++) {
+      const hit = netTimes.filter((x) => x.start >= sentAt - 20 && x.start <= gotAt).pop();
+      if (hit) {
+        if (isNum(hit.took) && hit.took > 0 && hit.took <= turn.round_ms + 50) {
+          turn.round_ms = Math.round(hit.took);
+          if (lastTurn === turn) { lastSpeed = speedOf(turn); paint(); }
+        }
+        return;
+      }
+      await sleep(50);
+    }
   }
 
   function newTurn(text, source) {
@@ -635,7 +744,7 @@
     if (cursor) cursor.show();
 
     const did = [], refused = [];
-    let moved = false, failed = false, words = "";
+    let moved = false, failed = false, words = "", asked = false, sentAt = null, gotAt = null;
     try {
       const live = connected();
       if (!live && practiceOn) turn.mode = "practice";
@@ -648,51 +757,68 @@
         const t0 = performance.now();
         const calls = match(text, pageManifest());
         turn.round_ms = Math.round(performance.now() - t0);
-        res = { reply: "", actions: calls.slice(0, maxActions()),
-                denied: calls.slice(maxActions()).map((c) => ({ name: c.name, args: c.args, rule: "G9", checked: "page",
-                                                                reason: "more than " + maxActions() + " actions in one turn" })) };
+        res = { actions: calls, denied: [] };
+        if (mixedSwitches(text, calls)) {
+          res.actions = [];
+          turn.reply = "Practice mode cannot tell which switch you want on and which off in one request, so it did nothing. " +
+                       "Ask for one at a time, for example \u201c" + (examples()[0] || "turn the depth map on") + "\u201d.";
+        }
       } else {
-        if (cursor) { cursor.busy(true); cursor.say("thinking\u2026", { hold: true, tone: "thinking" }); }
         turn.gpu = gpuName();
         const info = linkInfo();
-        if (wantsLook(text) && info && info.vision_model && typeof link.look === "function" && actions && typeof actions.frame === "function") {
-          /* a question about the picture: the server's vision model answers from the frame the models see now */
-          let jpeg = null;
-          try { jpeg = await actions.frame(); } catch (e) { jpeg = null; }
-          if (jpeg) {
-            turn.mode = "vision";
-            turn.sent_image = true;
-            const t0 = performance.now();
-            const seen = (await link.look(jpeg, text)) || {};
-            turn.round_ms = Math.round(performance.now() - t0);
-            turn.timing = { model: seen.model || info.vision_model, total_ms: seen.ms, tokens_per_s: seen.tokens_per_s };
-            words = clip(String(seen.answer == null ? "" : seen.answer).trim(), 600) || "The vision model gave no answer.";
-            note(turn, { kind: "said", detail: words, via: "look", ms: isNum(seen.ms) ? seen.ms : turn.round_ms,
-                         model: String(seen.model || info.vision_model) });
+        if (wantsLook(text) && info && !seesPictures()) {
+          /* a question about the picture, and nothing on the server can see one: said here, and nothing is sent */
+          words = NO_VISION;
+          note(turn, { kind: "said", detail: words });
+        } else {
+          if (cursor) { cursor.busy(true); cursor.say("thinking\u2026", { hold: true, tone: "thinking" }); }
+          if (wantsLook(text) && info && info.vision_model && typeof link.look === "function" && actions && typeof actions.frame === "function") {
+            /* a question about the picture: the server's vision model answers from the frame the models see now */
+            let jpeg = null;
+            try { jpeg = await actions.frame(); } catch (e) { jpeg = null; }
+            if (jpeg) {
+              turn.mode = "vision";
+              turn.sent_image = true;
+              asked = true;
+              sentAt = performance.now();
+              const seen = (await link.look(jpeg, text)) || {};
+              gotAt = performance.now();
+              turn.round_ms = Math.round(gotAt - sentAt);
+              turn.timing = { model: seen.model || info.vision_model, total_ms: seen.ms, tokens_per_s: seen.tokens_per_s };
+              words = clip(String(seen.answer == null ? "" : seen.answer).trim(), 600) || "The vision model gave no answer.";
+              note(turn, { kind: "said", detail: words, via: "look", ms: isNum(seen.ms) ? seen.ms : turn.round_ms,
+                           model: String(seen.model || info.vision_model) });
+            }
           }
-        }
-        if (turn.mode !== "vision") {
-          const req = { text: text, history: history.slice() };
-          if (PICTURE.test(text) && acceptsImages() && actions && typeof actions.frame === "function") {
-            /* the picture goes along only when the request is about it and the server's model can take one */
-            try {
-              const jpeg = await actions.frame();
-              if (jpeg) { req.image_b64 = jpeg; turn.sent_image = true; }
-            } catch (e) { /* no frame right now: ask without it */ }
+          if (turn.mode !== "vision") {
+            const req = { text: text, history: history.slice() };
+            if (PICTURE.test(text) && acceptsImages() && actions && typeof actions.frame === "function") {
+              /* the picture goes along only when the request is about it and the server's model can take one */
+              try {
+                const jpeg = await actions.frame();
+                if (jpeg) { req.image_b64 = jpeg; turn.sent_image = true; }
+              } catch (e) { /* no frame right now: ask without it */ }
+            }
+            asked = true;
+            sentAt = performance.now();
+            res = (await link.chat(req)) || {};
+            gotAt = performance.now();
+            turn.round_ms = Math.round(gotAt - sentAt);
+            turn.timing = res.timing && typeof res.timing === "object" ? res.timing : null;
+            turn.reply = typeof res.reply === "string" ? res.reply.trim() : "";
           }
-          const t0 = performance.now();
-          res = (await link.chat(req)) || {};
-          turn.round_ms = Math.round(performance.now() - t0);
-          turn.timing = res.timing && typeof res.timing === "object" ? res.timing : null;
-          turn.reply = typeof res.reply === "string" ? res.reply.trim() : "";
+          if (cursor) cursor.busy(false);
         }
-        if (cursor) cursor.busy(false);
         paint();
       }
 
       if (res) {
-        const allowed = Array.isArray(res.actions) ? res.actions : [];
-        const denied = Array.isArray(res.denied) ? res.denied : [];
+        /* never more actions in one turn than the policy allows, whatever the server sent: the rest are refused here */
+        const cap = maxActions(), all = Array.isArray(res.actions) ? res.actions : [];
+        const allowed = all.slice(0, cap);
+        const denied = all.slice(cap).map((c) => ({ name: c && c.name, args: c ? c.args : undefined, rule: "G9", checked: "page",
+                                                    reason: "more than " + cap + " actions in one turn" }))
+                          .concat(Array.isArray(res.denied) ? res.denied : []);
         for (const a of allowed) {
           /* arguments that are not an object go to the page as they are in practice mode: its own check refuses them */
           const name = String(a && a.name), bare = turn.mode === "practice" && a && a.args !== undefined;
@@ -702,7 +828,7 @@
           if (done.r.ok) did.push(done.entry);
           else {
             refused.push(done.entry);
-            if (cursor) cursor.say(refusalLine(done.entry), { tone: "error" });
+            sayAtCursor(refusalLine(done.entry), { tone: "error" }, done.moved);
           }
           await sleep(reduced() ? 150 : (done.r.ok ? 700 : 1500));   // long enough to see what changed before moving on
         }
@@ -713,10 +839,10 @@
           refused.push(note(turn, e));
         }
         words = turn.reply;
-        if (turn.mode === "practice" && !did.length && !refused.length) {
-          const ex = examples()[0];
-          words = "No action\u2019s name matched those words." + (ex ? " Try: " + ex + "." : "");
-        } else if (!words) {
+        if (turn.mode === "practice" && !did.length && !refused.length && !words) words = practiceReply(text);
+        else if (!words || refused.length) {
+          /* the page's own account of what was done. Beside a refusal the model's words are not used: "Done, opening
+             it" above "Refused open_url" would say the opposite of what happened. */
           if (did.length) words = "Done: " + did.map((e) => phrase(e.name, e.args).toLowerCase()).join(", ") + ".";
           else if (refused.length) words = "I did not do that.";
           else words = "I found nothing to do for that.";
@@ -727,10 +853,10 @@
       const lines = refused.map((e) => ({ text: refusalLine(e), tone: "refused" }));
       turn.spoken = [words].concat(lines.map((l) => l.text)).join(" ");
       if (turn.mode === "practice") lines.push({ text: PRACTICE_LABEL, tone: "note" });
-      if (cursor) cursor.say(words, { lines: lines });
+      sayAtCursor(words, { lines: lines }, moved);
       if (refused.length) reveal();
 
-      if (turn.mode !== "practice") {                        // the matcher has no use for a history
+      if (asked) {                                           // only what the server was asked (the matcher has no use for a history)
         history.push({ role: "user", content: clip(text, 1000) });
         /* What was really done goes back as data, not as words: the server turns it into the tool-call messages the
            model knows. Written into the text ("[did: set_depth(on: false)]") a small model starts answering in that
@@ -752,7 +878,8 @@
       busy = false;
       turn.running = false;
       if (cursor) cursor.busy(false);
-      if (turn.mode === "practice" || turn.round_ms != null) lastSpeed = speedOf(turn);
+      if (turn.mode === "practice" || turn.round_ms != null) { lastSpeed = speedOf(turn); lastTurn = turn; }
+      if (sentAt != null && gotAt != null) networkRound(turn, sentAt, gotAt);
       paint();
       emit("end", turn);
       if (cursor && (moved || !cursor.state().docked))
@@ -850,15 +977,26 @@
     turns.length = 0;
     history = [];
     lastSpeed = null;
+    lastTurn = null;
     paint();
     return api;
   }
+
+  /* Escape folds the open ledger: at once when the focus is in it (the input, if open, stays), otherwise once the
+     input is closed (the input takes the first Escape). Listened for on the window, before the input hears it. */
+  window.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !root || !isOpen || !floating) return;
+    const inside = root.contains(document.activeElement);
+    if (inside) { e.stopPropagation(); setOpen(false); headBtn.focus({ preventScroll: true }); }
+    else if (!(Mantis.chat && Mantis.chat.isOpen)) setOpen(false);
+  }, true);
 
   function start() {
     wireLink();
     if (!root) mount(document.getElementById("mantisLedger"));
     const c = Mantis.cursor;
     if (c && typeof c.on === "function") c.on("aim", stepAside);
+    showLabel();                                             // "not connected" until a server or practice mode answers
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();

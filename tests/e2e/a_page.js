@@ -175,32 +175,45 @@ async function main() {
   s = await ev(() => {
     const c = document.getElementById('mantisIntro'), r = c ? c.getBoundingClientRect() : null, q = id => document.getElementById(id);
     return c ? { top: Math.round(r.top + scrollY), h: Math.round(r.height), first: c === document.querySelector('.wrap').firstElementChild, text: c.textContent.replace(/\s+/g, ' '),
-      colab: q('mantisIntroColab') && [q('mantisIntroColab').getAttribute('href'), q('mantisIntroColab').target, q('mantisIntroColab').rel, q('mantisIntroColab').textContent.trim()],
+      colab: q('mantisIntroColab') && [q('mantisIntroColab').tagName, q('mantisIntroColab').textContent.trim()],
       local: q('mantisIntroLocal') && q('mantisIntroLocal').textContent.trim(), practice: q('mantisIntroPractice') && q('mantisIntroPractice').textContent.trim(),
       links: [...c.querySelectorAll('a')].map(a => a.getAttribute('href')), h1: document.querySelector('header h1').textContent,
       fastEyes: !!document.getElementById('ytSec') && !!document.getElementById('hero') && !!document.getElementById('worldCard') } : null;
   });
   check('card: first thing on the page, and compact', !!s && s.first && s.top < 80 && s.h < 260, s && [s.top, s.h]);
-  check('card: says what this is', !!s && /Nemotron 3\.5 Bolt/.test(s.text) && /free Colab T4/.test(s.text) && /only press this page’s controls/.test(s.text) && /guard refuses everything else/.test(s.text), s && s.text.slice(0, 200));
+  check('card: says what this is, and how to talk to it', !!s && /Nemotron 3\.5 Bolt/.test(s.text) && /Colab T4 GPU/.test(s.text) && /only press this page’s controls/.test(s.text) && /guard refuses everything else/.test(s.text) &&
+    /tap the green Mantis cursor at the bottom right, or press \//.test(s.text), s && s.text.slice(0, 300));
   check('card: never calls the guard a sandbox', !!s && !/sandbox/i.test(s.text));
-  check('card: "Start a free Colab GPU" opens the notebook in a new tab', !!s && !!s.colab && s.colab[0] === NOTEBOOK && s.colab[1] === '_blank' && /noopener/.test(s.colab[2]) && s.colab[3] === 'Start a free Colab GPU', s && s.colab);
+  check('card: "Start a Colab GPU" is a button like the other two (none outweighs the others)', !!s && !!s.colab && s.colab[0] === 'BUTTON' && s.colab[1] === 'Start a Colab GPU' &&
+    (await ev(() => ['mantisIntroColab', 'mantisIntroLocal', 'mantisIntroPractice'].map(id => getComputedStyle(document.getElementById(id)).backgroundColor)).then(c => c.every(x => x === c[0]))), s && s.colab);
   check('card: links to the repository and to the original Fast Eyes page', !!s && s.links.includes('https://github.com/grassyhilltop/mantisclaw') && s.links.includes('https://grassyhilltop.github.io/fast-eyes/'), s && s.links);
   check('card: the Fast Eyes content below is still there', !!s && s.h1 === 'Fast Eyes' && s.fastEyes);
   await ev(() => window.scrollTo(0, 0));
   await shot('a-intro.png', { clip: { x: 0, y: 0, width: 1440, height: 556 } });   // the card, the heading and the first lines; not the recording under them
+  await page.click('#mantisIntroColab');
+  s = await ev(() => { const p = document.getElementById('mantisLinkPanel'), t = document.getElementById('mantisLinkTabColab'), a = document.getElementById('mantisLinkColab');
+    return { open: !!p && !p.hidden, colab: !!t && t.getAttribute('aria-selected') === 'true', text: p ? p.textContent : '', href: a && a.getAttribute('href'), target: a && a.target, rel: a && a.rel }; });
+  check('card: "Start a Colab GPU" opens the panel on the Colab tab: what to do in Colab (a paid runtime, Run all, about two minutes, step 4 prints the link back, keep the tab open) and a button that opens the notebook in a new tab',
+    s.open && s.colab && /paid runtime/.test(s.text) && /Runtime > Run all/.test(s.text) && /About two minutes later, step 4 prints a link back to this page/.test(s.text) && /keeps running below it/.test(s.text) &&
+    !/last cell/.test(s.text) && s.href === NOTEBOOK && s.target === '_blank' && /noopener/.test(s.rel), s);
+  await ev(() => Mantis.link.close());
   await page.click('#mantisIntroLocal');
   s = await ev(() => { const p = document.getElementById('mantisLinkPanel'), t = document.getElementById('mantisLinkTabLocal');
     return { open: !!p && !p.hidden, local: !!t && t.getAttribute('aria-selected') === 'true', text: p ? p.textContent : '', url: (document.getElementById('mantisLinkUrl') || {}).value,
       tabs: [...p.querySelectorAll('[role=tab]')].map(b => b.textContent), codes: [...p.querySelectorAll('code')].map(c => c.textContent) }; });
   check('card: "Use this computer" opens the connect panel on that tab', s.open && s.local && s.url === 'http://127.0.0.1:8765', [s.open, s.local, s.url]);
-  check('panel: two ways, "This computer" and "A free Colab GPU"', s.tabs.join('|') === 'This computer|A free Colab GPU', s.tabs);
+  check('panel: two ways, "This computer" and "A Colab GPU"', s.tabs.join('|') === 'This computer|A Colab GPU', s.tabs);
   check('panel: this computer, the exact commands', s.codes.some(c => c === 'ollama pull nemotron-3.5-bolt:e2b') && s.codes.some(c => /git clone https:\/\/github\.com\/grassyhilltop\/mantisclaw\ncd mantisclaw/.test(c)) &&
     s.codes.some(c => /secrets\.token_urlsafe\(24\)/.test(c) && /python3 server\/mantis_server\.py --token-file mantis_token/.test(c)), s.codes);
+  check('panel: this computer, what a newcomer needs beside the commands (a terminal, about 4 GB, how to show the token, Windows) and the token written by Python itself (no shell redirect, which PowerShell would write as UTF-16)',
+    /in a terminal/.test(s.text) && /about 4 GB/.test(s.text) && s.codes.includes('cat mantis_token') && /Windows/.test(s.text) &&
+    s.codes.some(c => /open\('mantis_token', 'w'\)\.write\(secrets\.token_urlsafe\(24\)\)/.test(c) && !/>\s*mantis_token/.test(c)) &&
+    (await ev(() => { const a = [...document.querySelectorAll('#mantisLinkPanel a')].find(x => x.textContent === 'ollama.com'); return !!a && a.href === 'https://ollama.com/' && a.target === '_blank' && /noopener/.test(a.rel); })), s.text.slice(0, 400));
   if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.locator('#mantisLinkPanel').screenshot({ path: path.join(SHOTS, 'a-connect-panel.png'), type: 'png' }); }
   await page.click('#mantisLinkTabColab');
   s = await ev(() => { const a = document.getElementById('mantisLinkColab'); return { href: a && a.getAttribute('href'), target: a && a.target, rel: a && a.rel, fields: !!document.getElementById('mantisLinkUrl') && !!document.getElementById('mantisLinkToken'),
     type: (document.getElementById('mantisLinkToken') || {}).type }; });
-  check('panel: a free Colab GPU, a button that opens the notebook in a new tab, and fields to paste into', s.href === NOTEBOOK && s.target === '_blank' && /noopener/.test(s.rel) && s.fields && s.type === 'password', s);
+  check('panel: a Colab GPU, a button that opens the notebook in a new tab, and fields to paste into', s.href === NOTEBOOK && s.target === '_blank' && /noopener/.test(s.rel) && s.fields && s.type === 'password', s);
   await ev(() => Mantis.link.close());
   // "Try it without a model"
   const hasPractice = await ev(() => !!(Mantis.agent && typeof Mantis.agent.practice === 'function'));

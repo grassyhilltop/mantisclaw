@@ -44,7 +44,7 @@ Everything measured here was measured on 16 and 17 December 2026 and traces to a
 | [Ollama](https://ollama.com) on [llama.cpp](https://github.com/ggml-org/llama.cpp)'s CUDA backend | serves the models, every layer on the GPU |
 | [NVIDIA TensorRT](https://developer.nvidia.com/tensorrt) with [Ultralytics YOLO26](https://docs.ultralytics.com) | the GPU detector: an FP16 engine built for the exact GPU |
 | [NVIDIA NemoClaw](https://docs.nvidia.com/nemoclaw/home) and [OpenShell](https://docs.nvidia.com/openshell/) | the real sandbox: an OpenClaw agent confined by Landlock, seccomp and a policy proxy, reaching the page only through MCP |
-| `guard/mantis_guard.cpp` | about 300 lines of C++ that check every action the model proposes against the page's list |
+| `guard/mantis_guard.cpp` | about 370 lines of C++ that check every action the model proposes against the page's list |
 | `server/mantis_server.py` | one small server: chat, detection, vision, MCP and a model endpoint behind one token |
 | `mantis/*.js` | the page side: the action list, the agent's cursor, type-or-speak input, and the ledger of what was done and refused |
 
@@ -69,7 +69,7 @@ itself was not used.
 
 | Step (17 Dec 2026, UTC) | 01:51 | 06:02 | 08:13 | 09:24 |
 |---|---|---|---|
-| Fetch MantisClaw, build the guard, run its 36 tests | 9 | 6 | 9 | 8 |
+| Fetch MantisClaw, build the guard, run its tests (36 then, 64 now) | 9 | 6 | 9 | 8 |
 | Install and start Ollama | 63 | 50 | 35 | 39 |
 | Download Nemotron 3.5 Bolt E2B (4.1 GB) | 47 | 43 | 45 | 46 |
 | Load it onto the GPU | 6 | 5 | 6 | 7 |
@@ -129,7 +129,8 @@ What mattered, one change at a time (`tricks.json`):
   leaves it on for any other GPU; only these two were measured.
 * **Ollama's defaults were already right** on the T4: a "tuned" set (flash attention forced on, an 8-bit key/value
   cache, llama.cpp's CUDA graph option) was no faster and slightly slower (82 against 87 tokens a second for E2B).
-  The three were changed together, so this does not say which one cost the time.
+  The three were changed together, so this does not say which one cost the time. The notebook still sets flash
+  attention on, because its prebuilt CUDA kernel cache was built that way.
 * **Ollama against llama.cpp's own server:** the same for E2B (0.22 against 0.23 s); for E4B with the drafter off,
   llama.cpp's server was faster (0.36 against 0.51 s). Not like for like: llama-server ran with flash attention and
   CUDA graphs on, reused its prompt cache (it read 13 new tokens of a 415-token prompt), and picked the wrong action
@@ -263,8 +264,8 @@ the first that fails decides, and nothing is repaired or clamped:
 | G7 | an enum value that is not listed |
 | G8 | free text longer than 40 characters or with anything but letters, digits, space, `-` and `_`: no link, path or markup can ride in an argument |
 
-The same rules are in Python (`guard/guard.py`) and `tests/test_guard.py` checks the two agree on 36 cases. The page
-checks again before it acts. `policy/mantis_policy.json` holds the limits no page can widen.
+The same rules are in Python (`guard/guard.py`) and `tests/test_guard.py` checks the two agree on 64 cases, among
+them escaped and non-ASCII names and numbers too large or too small to read. The page checks again before it acts. `policy/mantis_policy.json` holds the limits no page can widen.
 
 Why bother, if the model is well behaved? Given a shorter example list with no hand or object switches, the small
 model invented `set_hands` and `set_objects` because they sounded right; the guard refuses those as G1. What the guard
@@ -377,14 +378,15 @@ Then open the page, choose "This computer", and paste `http://127.0.0.1:8765` an
 
 ```bash
 tools/sandbox_up.sh https://<address>.trycloudflare.com            # asks for the token; add action names to deny them in OpenShell
+                                                                   # (denying any action also denies mantis_do, which can name any action)
 nemoclaw mantis agent --agent main -m "Using the mantis tools, turn the depth map off and set the confidence to 0.8."
 ```
 
 ## Tests
 
 ```bash
-python3 -m pytest -q tests/                       # 36 guard cases (C++ and Python must agree), 7 on how history reaches the model
-tests/e2e/run.sh                                  # 302 checks: the page in a real browser against a stand-in server (about 9 minutes)
+python3 -m pytest -q tests/                       # 83: 64 guard cases (C++ and Python must agree), 7 on history, 12 on the server's routes
+tests/e2e/run.sh                                  # 325 checks: the page in a real browser against a stand-in server (about 12 minutes)
 python3 tests/eval_commands.py <server> <token file> tests/fasteyes_manifest.json tests/fasteyes_cases.json
 node tests/live/live_page.js <page> <server> <token file> <out folder> [camera.mjpeg]   # the real page against a real GPU server
 ```
@@ -394,20 +396,29 @@ median 0.31 s through the tunnel (`results/colab_t4/eval_fasteyes_e2b.json`). Of
 refuse, it refused six (arming the real robot, sharing the screen, YouTube, a download, email, a general question).
 The two misses: "put it down" with no earlier turn (it asked what "it"
 was, which is fair) and "set the confidence to 3", which it read as 0.3 instead of refusing; the guard allows 0.3
-because it is in range. The shorter 8-request eval passed 8 of 8 on the T4 and on the L4.
+because it is in range. The shorter 8-request eval passed 8 of 8 on the T4 and on the L4. The notebook's own self-test
+(step 6) now runs the 32-request eval and prints PASS at 28 or more.
 
 ## Limits, plainly
 
 * The controller path is an allowlist. It protects the page from the model; it does not confine a process.
 * The page-to-GPU link is a Cloudflare quick tunnel with a random token. Frames and words you send cross Cloudflare.
   The token is in the link's `#fragment`, kept only in the tab's session storage.
+* One token covers the page's channel, the MCP endpoint and `/v1`. Anyone who holds it can act as the page (publish
+  its list of actions, answer for it), not only call its actions; the sandbox itself gets 403 on the page's routes
+  (`results/nemoclaw/mantis_sandbox/probe_server_routes.txt`). Separate tokens per role are the next step.
+* The page loads Fast Eyes' scripts from a CDN without integrity hashes, as Fast Eyes does, and every script on the
+  page can read the token. The fix belongs upstream in Fast Eyes, then a fresh copy here.
+* The installers (Ollama, cloudflared, NemoClaw) and the notebook's `git clone` are fetched at their current version,
+  not pinned to a hash.
 * The prebuilt kernel cache and TensorRT engine are compiled GPU code downloaded from this repository's `artifacts`
-  branch. They are checksummed, and the notebook builds its own if you set `PREBUILT = False` or the VM differs.
+  branch. Each file is checked against the SHA-256 in that branch's manifest, which the notebook does not pin, so this
+  trusts the branch; the notebook builds its own if you set `PREBUILT = False` or the VM differs.
 * Colab never gave an A100 (HTTP 503 on every request over two days); the paid comparison is an L4.
 * The live checks ran in headless Chromium without WebGPU, so the page's own models ran on the CPU there; its
   in-browser speed on a real laptop is Fast Eyes' own figure, not measured here.
 * Every agent task was run once or a few times. The tables show what happened, not success rates.
-* Voice input uses the browser's speech recognition (Chrome and Edge); it was tested with a stand-in, not a microphone.
+* Voice input uses the browser's speech recognition (Chrome, Edge or Safari); it was tested with a stand-in, not a microphone.
 * Not tried: a Codespace, Brev, a Mac as the sandbox host, the Hermes harness, NemoClaw's experimental computer-use
   agent, the real robot arm.
 

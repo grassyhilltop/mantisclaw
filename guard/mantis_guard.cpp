@@ -20,16 +20,22 @@
 //   G0  everything passed                                              -> allowed
 //
 // It has no network, file or clock access and keeps no state between lines. guard/guard.py holds the same rules in
-// Python and tests/test_guard.py checks that the two give identical verdicts.
+// Python and tests/test_guard.py checks that the two give identical verdicts. To agree with Python on every input,
+// text is compared as UTF-8 (\u escapes decoded, surrogate pairs joined), numbers are doubles (a number too large for
+// one is infinite, so never "a number"; NaN and Infinity, which Python writes, are read), a repeated key keeps its
+// last value, and the reasons are written back with the same characters they came in with.
 //
 // Build: g++ -O2 -std=c++17 -o mantis_guard mantis_guard.cpp
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <iostream>
-#include <map>
+#include <limits>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace {
@@ -43,13 +49,31 @@ struct Json {
   std::string s;
   std::vector<JsonPtr> a;
   std::vector<std::pair<std::string, JsonPtr>> o;  // keeps the order the keys arrived in
+  std::unordered_map<std::string, size_t> idx;     // key -> its place in o, so a lookup does not scan every key
   const Json* get(const std::string& key) const {
     if (kind != Object) return nullptr;
-    for (const auto& kv : o)
-      if (kv.first == key) return kv.second.get();
-    return nullptr;
+    auto it = idx.find(key);
+    return it == idx.end() ? nullptr : o[it->second].second.get();
+  }
+  void put(const std::string& key, JsonPtr v) {  // a repeated key keeps its first place and its last value, as in Python
+    auto it = idx.find(key);
+    if (it != idx.end()) { o[it->second].second = std::move(v); return; }
+    idx.emplace(key, o.size());
+    o.emplace_back(key, std::move(v));
   }
 };
+
+void utf8(std::string& out, unsigned cp) {  // a lone surrogate is written the same way (3 bytes), so it still compares
+  if (cp < 0x80) out += static_cast<char>(cp);
+  else if (cp < 0x800) { out += static_cast<char>(0xC0 | (cp >> 6)); out += static_cast<char>(0x80 | (cp & 0x3F)); }
+  else if (cp < 0x10000) {
+    out += static_cast<char>(0xE0 | (cp >> 12)); out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+    out += static_cast<char>(0x80 | (cp & 0x3F));
+  } else {
+    out += static_cast<char>(0xF0 | (cp >> 18)); out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
+    out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F)); out += static_cast<char>(0x80 | (cp & 0x3F));
+  }
+}
 
 // A small strict JSON parser: enough for the requests above, and it fails closed (a parse error refuses the turn).
 class Parser {
@@ -90,7 +114,7 @@ class Parser {
         ws();
         if (i_ >= t_.size() || t_[i_] != ':') return fail();
         ++i_;
-        v->o.emplace_back(key, value(depth + 1));
+        v->put(key, value(depth + 1));
         ws();
         if (i_ < t_.size() && t_[i_] == ',') { ++i_; continue; }
         if (i_ < t_.size() && t_[i_] == '}') { ++i_; return v; }
@@ -114,21 +138,39 @@ class Parser {
     if (lit("true")) { v->kind = Json::Bool; v->b = true; return v; }
     if (lit("false")) { v->kind = Json::Bool; v->b = false; return v; }
     if (lit("null")) { return v; }
+    // Python's json writes these for values that are not finite numbers; they are read so that they fail a number check
+    // the way Python's twin fails them, instead of failing the whole line.
+    if (lit("NaN")) { v->kind = Json::Number; v->n = std::numeric_limits<double>::quiet_NaN(); return v; }
+    if (lit("Infinity")) { v->kind = Json::Number; v->n = HUGE_VAL; return v; }
+    if (lit("-Infinity")) { v->kind = Json::Number; v->n = -HUGE_VAL; return v; }
     if (c == '-' || std::isdigit(static_cast<unsigned char>(c))) {
       size_t start = i_;
       if (t_[i_] == '-') ++i_;
       while (i_ < t_.size() && (std::isdigit(static_cast<unsigned char>(t_[i_])) || t_[i_] == '.' || t_[i_] == 'e' ||
                                 t_[i_] == 'E' || t_[i_] == '+' || t_[i_] == '-')) ++i_;
-      try {
-        size_t used = 0;
-        std::string num = t_.substr(start, i_ - start);
-        v->n = std::stod(num, &used);
-        if (used != num.size()) return fail();
-      } catch (...) { return fail(); }
+      // strtod, not stod: a number too large for a double becomes infinite and one too small becomes 0 or subnormal,
+      // as in Python, where stod would throw and refuse the whole turn
+      std::string num = t_.substr(start, i_ - start);
+      char* end = nullptr;
+      v->n = std::strtod(num.c_str(), &end);
+      if (num.empty() || end != num.c_str() + num.size()) return fail();
       v->kind = Json::Number;
       return v;
     }
     return fail();
+  }
+  bool hex4(unsigned& code) {
+    if (i_ + 4 > t_.size()) return false;
+    code = 0;
+    for (int k = 0; k < 4; ++k) {
+      char h = t_[i_++];
+      code <<= 4;
+      if (h >= '0' && h <= '9') code |= h - '0';
+      else if (h >= 'a' && h <= 'f') code |= h - 'a' + 10;
+      else if (h >= 'A' && h <= 'F') code |= h - 'A' + 10;
+      else return false;
+    }
+    return true;
   }
   std::string str() {
     std::string out;
@@ -144,18 +186,16 @@ class Parser {
           case 'r': out += '\r'; break;
           case 'b': out += '\b'; break;
           case 'f': out += '\f'; break;
-          case 'u': {  // keep ASCII; anything else becomes '?', which rule G8 then refuses in free text
-            if (i_ + 4 > t_.size()) { ok_ = false; return out; }
-            unsigned code = 0;
-            for (int k = 0; k < 4; ++k) {
-              char h = t_[i_++];
-              code <<= 4;
-              if (h >= '0' && h <= '9') code |= h - '0';
-              else if (h >= 'a' && h <= 'f') code |= h - 'a' + 10;
-              else if (h >= 'A' && h <= 'F') code |= h - 'A' + 10;
-              else { ok_ = false; return out; }
+          case 'u': {  // to UTF-8, a surrogate pair joined into one character, exactly as Python's json reads it
+            unsigned code = 0, low = 0;
+            if (!hex4(code)) { ok_ = false; return out; }
+            if (code >= 0xD800 && code <= 0xDBFF && i_ + 6 <= t_.size() && t_[i_] == '\\' && t_[i_ + 1] == 'u') {
+              size_t back = i_;
+              i_ += 2;
+              if (hex4(low) && low >= 0xDC00 && low <= 0xDFFF) code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+              else i_ = back;  // not a pair: the high surrogate stays alone and the next escape is read on its own
             }
-            out += (code < 128) ? static_cast<char>(code) : '?';
+            utf8(out, code);
             break;
           }
           default: out += e;  // \" \\ \/
@@ -175,12 +215,33 @@ std::string lower(std::string s) {
   return s;
 }
 
+// A reason as a JSON string body, in ASCII: every other character as a \u escape (a pair above U+FFFF), so that Python
+// reads back exactly the text its twin would have written, control characters and lone surrogates included.
 std::string esc(const std::string& s) {
+  static const char* hex = "0123456789abcdef";
   std::string o;
-  for (char c : s) {
-    if (c == '"' || c == '\\') { o += '\\'; o += c; }
-    else if (static_cast<unsigned char>(c) < 0x20) o += ' ';
-    else o += c;
+  auto u4 = [&](unsigned cp) { o += "\\u"; for (int k = 12; k >= 0; k -= 4) o += hex[(cp >> k) & 0xF]; };
+  for (size_t i = 0; i < s.size();) {
+    unsigned char c = static_cast<unsigned char>(s[i]);
+    if (c < 0x80) {
+      if (c == '"' || c == '\\') { o += '\\'; o += static_cast<char>(c); }
+      else if (c < 0x20) u4(c);
+      else o += static_cast<char>(c);
+      ++i;
+      continue;
+    }
+    int len = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 0;
+    unsigned cp = len == 4 ? c & 0x07 : len == 3 ? c & 0x0F : c & 0x1F;
+    bool ok = len && i + len <= s.size();
+    for (int k = 1; ok && k < len; ++k) {
+      unsigned char d = static_cast<unsigned char>(s[i + k]);
+      if ((d & 0xC0) != 0x80) ok = false;
+      cp = (cp << 6) | (d & 0x3F);
+    }
+    if (!ok) { u4(0xFFFD); ++i; continue; }  // not UTF-8 (only possible if a caller sent raw bytes): one mark per byte
+    if (cp >= 0x10000) { cp -= 0x10000; u4(0xD800 + (cp >> 10)); u4(0xDC00 + (cp & 0x3FF)); }
+    else u4(cp);
+    i += len;
   }
   return o;
 }
@@ -197,8 +258,9 @@ bool safe_text(const std::string& s, size_t max_len) {
 }
 
 Verdict check(const Json& policy, const Json& manifest, const Json& call, size_t index) {
+  auto finite = [](const Json* j) { return j && j->kind == Json::Number && std::isfinite(j->n); };  // Python: _num()
   const Json* maxp = policy.get("max_actions_per_turn");
-  size_t max_actions = (maxp && maxp->kind == Json::Number && maxp->n >= 0) ? static_cast<size_t>(maxp->n) : 4;
+  size_t max_actions = (finite(maxp) && maxp->n >= 0) ? static_cast<size_t>(std::min(maxp->n, 1e9)) : 4;
   if (index >= max_actions) return {false, "G9", "more than " + std::to_string(max_actions) + " actions in one turn"};
 
   const Json* namep = call.get("name");
@@ -231,7 +293,7 @@ Verdict check(const Json& policy, const Json& manifest, const Json& call, size_t
     if (!params->get(kv.first)) return {false, "G3", "'" + name + "' has no argument '" + kv.first + "'"};
 
   const Json* maxt = policy.get("max_text_length");
-  size_t max_text = (maxt && maxt->kind == Json::Number && maxt->n > 0) ? static_cast<size_t>(maxt->n) : 40;
+  size_t max_text = (finite(maxt) && maxt->n > 0) ? static_cast<size_t>(std::min(maxt->n, 1e9)) : 40;
 
   for (const auto& kv : params->o) {
     const std::string& pname = kv.first;
@@ -250,7 +312,7 @@ Verdict check(const Json& policy, const Json& manifest, const Json& call, size_t
       if (v->kind != Json::Number || !std::isfinite(v->n)) return {false, "G5", "'" + pname + "' must be a number"};
       const Json* mn = spec.get("min");
       const Json* mx = spec.get("max");
-      if ((mn && mn->kind == Json::Number && v->n < mn->n) || (mx && mx->kind == Json::Number && v->n > mx->n))
+      if ((finite(mn) && v->n < mn->n) || (finite(mx) && v->n > mx->n))
         return {false, "G6", "'" + pname + "' is outside the range the page allows"};
       const Json* integer = spec.get("integer");
       if (integer && integer->kind == Json::Bool && integer->b && std::floor(v->n) != v->n)

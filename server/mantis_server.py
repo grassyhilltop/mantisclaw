@@ -80,7 +80,15 @@ given; each tool is one control on the page. Rules:
 - Keep any reply to one short sentence. Do not explain the tools."""
 
 
-CLAIMS_DONE = re.compile(r"\s*(done|ok(ay)?[,.! ]+done)\b|.*\[did\b", re.I | re.S)
+# Words that say an action was taken. With no call beside them they are false, so they are neither shown nor replayed.
+CLAIMS_DONE = re.compile(
+    r"\W*((ok(ay)?|sure|alright|all set)\W+)?done\b"                                # "Done: ...", "**Done**", "Sure! Done."
+    r"|.*\[did\b"                                                                    # the old "[did: ...]" history form
+    r"|.*\b(i've|i have|i just|i)\s+(turned|switched|started|stopped|paused|resumed|enabled|disabled|changed|raised|lowered|"
+    r"moved|picked|opened|closed|hid|showed|updated)\b"                              # "I've turned it off", "I stopped it"
+    r"|.*\b(i've|i have)\s+(set|put|shown|hidden|made)\b"
+    r"|.*\bis\s+now\s+(on|off|set|at|running|stopped|paused|hidden|shown|showing|visible|enabled|disabled)\b"
+    r"|.*\u2705", re.I | re.S)                                                       # a check mark
 
 
 def history_messages(history, manifest):
@@ -118,6 +126,35 @@ def history_messages(history, manifest):
             break
         out = ex + out
     return out
+
+
+def load(body, kinds=(dict,)):
+    """A request body as JSON. A repeated key is refused, so that nothing in front of this server (OpenShell's rules
+    read the same body) can read a different name than this server does; so are NaN and Infinity, which are not JSON."""
+    def pairs(kv):
+        d = {}
+        for k, v in kv:
+            if k in d:
+                raise ValueError("the key %r appears twice" % k[:40])
+            d[k] = v
+        return d
+
+    def constant(c):
+        raise ValueError(c + " is not a JSON number")
+    d = json.loads(body, object_pairs_hook=pairs, parse_constant=constant)
+    if not isinstance(d, kinds):
+        raise ValueError("expected a JSON object")
+    return d
+
+
+def page_actions(manifest):
+    """The manifest's actions that have a name; anything else in it is skipped, so one bad entry breaks nothing."""
+    acts = manifest.get("actions") if isinstance(manifest, dict) else None
+    return [a for a in (acts if isinstance(acts, list) else []) if isinstance(a, dict) and isinstance(a.get("name"), str) and a["name"]]
+
+
+def enum_values(spec):
+    return [v for v in spec.get("values") if isinstance(v, str)] if isinstance(spec.get("values"), list) else []
 
 
 def options(num_predict):
@@ -161,9 +198,10 @@ def model_caps(tag):
 def tools_from_manifest(manifest):
     """The page's actions as tool definitions. The model sees exactly these and nothing else."""
     tools = []
-    for a in manifest.get("actions", []):
+    for a in page_actions(manifest):
         props, required = {}, []
-        for pname, spec in (a.get("params") or {}).items():
+        for pname, spec in (a.get("params") if isinstance(a.get("params"), dict) else {}).items():
+            spec = spec if isinstance(spec, dict) else {}
             t = spec.get("type")
             if t == "boolean":
                 p = {"type": "boolean"}
@@ -173,7 +211,7 @@ def tools_from_manifest(manifest):
                     if k_src in spec:
                         p[k_dst] = spec[k_src]
             elif t == "enum":
-                p = {"type": "string", "enum": list(spec.get("values", []))}
+                p = {"type": "string", "enum": enum_values(spec)}
             else:
                 p = {"type": "string"}
             if spec.get("description"):
@@ -190,12 +228,12 @@ def fake_llm(text, manifest):
     """Keyword matcher for tests: picks actions whose name words appear in the text; 'off'/'stop' means false."""
     words = set(re.findall(r"[a-z0-9]+", text.lower()))
     calls = []
-    for a in manifest.get("actions", []):
+    for a in page_actions(manifest):
         keys = [w for w in re.findall(r"[a-z0-9]+", a["name"].lower()) if w not in ("set", "toggle", "run", "do")]
         if keys and all(k in words for k in keys):
             args = {}
-            for pname, spec in (a.get("params") or {}).items():
-                t = spec.get("type")
+            for pname, spec in (a.get("params") if isinstance(a.get("params"), dict) else {}).items():
+                t = spec.get("type") if isinstance(spec, dict) else None
                 if t == "boolean":
                     args[pname] = not (words & {"off", "stop", "disable", "hide"})
                 elif t == "number":
@@ -203,7 +241,7 @@ def fake_llm(text, manifest):
                     if nums:
                         args[pname] = float(nums[0])
                 elif t == "enum":
-                    hit = [v for v in spec.get("values", []) if v.lower().replace("_", " ") in text.lower()]
+                    hit = [v for v in enum_values(spec) if v.lower().replace("_", " ") in text.lower()]
                     if hit:
                         args[pname] = hit[0]
             calls.append({"name": a["name"], "args": args})
@@ -218,7 +256,7 @@ def fake_llm(text, manifest):
 
 def chat(req):
     text = str(req.get("text", ""))[:2000]
-    manifest = req.get("manifest") or {"actions": []}
+    manifest = req.get("manifest") if isinstance(req.get("manifest"), dict) else {"actions": []}
     state = req.get("state") or {}
     t0 = time.time()
     if FAKE_LLM:
@@ -373,8 +411,20 @@ if A.detector != "none" and not FAKE_DETECT:
 
 # ---- the page channel and MCP: an outside agent asks for actions, the page carries them out -------------------
 PAGE = {"manifest": {"actions": []}, "state": {}, "seen": 0.0}
-QUEUE, RESULTS, QCOND = [], {}, threading.Condition()
+QUEUE, RESULTS, WAITING, QCOND = [], {}, set(), threading.Condition()
 SEQ = [0]
+QUEUE_MAX = 500   # events kept for the page, newest last. Reading never removes any (a second reader, another tab or
+                  # another token holder, must not take events from the page); only the oldest beyond this many go. Ids
+                  # run on without gaps, so a reader that finds one knows how many it missed.
+
+
+def queue_event(ev):
+    """Add one event for the page (the caller holds QCOND) and return its id."""
+    SEQ[0] += 1
+    QUEUE.append({"id": SEQ[0], **ev})
+    del QUEUE[:max(0, len(QUEUE) - QUEUE_MAX)]
+    QCOND.notify_all()
+    return SEQ[0]
 MCP_CLIENT = {"name": ""}        # what the last MCP client called itself at "initialize": shown on the page, not trusted
 MCP_TOOLS = [
     {"name": "mantis_actions", "description": "List the actions the camera page offers right now, with their arguments, and the page's current state.",
@@ -395,20 +445,21 @@ def mcp_do(name, args):
     v = GUARD.check(POLICY, PAGE["manifest"], [call])[0]
     if not v.get("allow"):
         STATS["denied"] += 1
-        with QCOND:                                   # the page still hears about it, for its ledger
-            SEQ[0] += 1
-            QUEUE.append({"id": SEQ[0], "kind": "refused", **call, "rule": v.get("rule"), "reason": v.get("reason"), "client": MCP_CLIENT["name"]})
-            QCOND.notify_all()
+        shown = call["args"] if len(json.dumps(call["args"])) <= 1000 else {"(not kept)": "%d characters" % len(json.dumps(call["args"]))}
+        with QCOND:                                   # the page still hears about it, for its ledger (kept small)
+            queue_event({"kind": "refused", "name": name[:200], "args": shown, "rule": v.get("rule"),
+                         "reason": str(v.get("reason"))[:300], "client": MCP_CLIENT["name"]})
         return True, f"Refused by the guard ({v.get('rule')}): {v.get('reason')}"
     with QCOND:
-        SEQ[0] += 1
-        cid = SEQ[0]
-        QUEUE.append({"id": cid, "kind": "do", **call, "client": MCP_CLIENT["name"]})
-        QCOND.notify_all()
+        cid = queue_event({"kind": "do", **call, "client": MCP_CLIENT["name"]})
+        WAITING.add(cid)                              # only an answer to a call that is still waiting is taken
         end = time.time() + 60                        # queued actions each take a cursor flight; a slow machine needs the time
-        while cid not in RESULTS and time.time() < end:
-            QCOND.wait(timeout=end - time.time())
-        r = RESULTS.pop(cid, None)
+        try:
+            while cid not in RESULTS and time.time() < end:
+                QCOND.wait(timeout=end - time.time())
+        finally:
+            WAITING.discard(cid)
+            r = RESULTS.pop(cid, None)
     if r is None:
         return True, "The page did not answer in time."
     return (not r.get("ok")), ("Done: " if r.get("ok") else "The page could not do it: ") + str(r.get("detail", ""))[:300]
@@ -416,11 +467,11 @@ def mcp_do(name, args):
 
 def mcp(req):
     """One JSON-RPC message in, one out (None for notifications)."""
-    mid, method, params = req.get("id"), req.get("method"), req.get("params") or {}
+    mid, method, params = req.get("id"), req.get("method"), req.get("params") if isinstance(req.get("params"), dict) else {}
     def ok(result):
         return {"jsonrpc": "2.0", "id": mid, "result": result}
     if method == "initialize":
-        who = (params.get("clientInfo") or {}).get("name")
+        who = params["clientInfo"].get("name") if isinstance(params.get("clientInfo"), dict) else None
         MCP_CLIENT["name"] = re.sub(r"[^A-Za-z0-9 ._-]", "", who)[:32].strip() if isinstance(who, str) else ""
         return ok({"protocolVersion": params.get("protocolVersion") or "2025-06-18", "capabilities": {"tools": {}},
                    "serverInfo": {"name": "mantisclaw", "version": VERSION},
@@ -428,18 +479,21 @@ def mcp(req):
     if method == "ping":
         return ok({})
     if method == "tools/list":
-        # One flat tool per page action (small models call these far more reliably than a nested "do" tool, and an
-        # operator can deny single actions by name at the OpenShell layer), plus the two general tools.
+        # One flat tool per page action (small models call these far more reliably than a nested "do" tool), plus the
+        # two general tools. OpenShell can deny a tool by name, but mantis_do carries any action's name in its
+        # arguments: denying one action there means denying mantis_do too (tools/sandbox_up.sh does both).
         per_action = [{"name": tl["function"]["name"], "description": tl["function"]["description"] or "A control on the camera page.",
                        "inputSchema": tl["function"]["parameters"]} for tl in tools_from_manifest(PAGE["manifest"])] if page_online() else []
         return ok({"tools": MCP_TOOLS + [x for x in per_action if x["name"] not in ("mantis_actions", "mantis_do")]})
     if method == "tools/call":
         name, args = params.get("name"), params.get("arguments") or {}
         STATS["mcp"] = STATS.get("mcp", 0) + 1
+        STATS["last_request"] = time.time()              # an agent at work: counts as use (see touch() below)
         if name == "mantis_actions":
             text = json.dumps({"page_connected": page_online(), "actions": PAGE["manifest"].get("actions", []), "state": PAGE["state"]})
             return ok({"content": [{"type": "text", "text": text}], "isError": False})
         if name == "mantis_do":
+            args = args if isinstance(args, dict) else {}
             inner = args.get("args")
             if isinstance(inner, str):                   # some models send the arguments as a JSON string
                 try:
@@ -482,6 +536,7 @@ def look(req):
 
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    timeout = 120         # a connection that sends nothing for this long is closed (longer than cloudflared's 90 s keep-alive)
 
     def log_message(self, fmt, *args):
         pass
@@ -527,7 +582,6 @@ class H(BaseHTTPRequestHandler):
             return self.send_json(200, {"ok": True, "name": "mantisclaw"})
         if not self.authed():
             return self.send_json(401, {"error": "missing or wrong token"})
-        STATS["last_request"] = time.time()
         if path == "/mantis/info":
             return self.send_json(200, {
                 "name": "mantisclaw", "version": VERSION, "gpu": gpu_info(), "model": "fake" if FAKE_LLM else A.model,
@@ -544,11 +598,10 @@ class H(BaseHTTPRequestHandler):
             after = int(q.get("after", 0) or 0)
             PAGE["seen"] = time.time()
             end = time.time() + 20
-            with QCOND:
-                while not [c for c in QUEUE if c["id"] > after] and time.time() < end:
+            with QCOND:                                  # reading takes nothing away (see QUEUE_MAX)
+                while not (QUEUE and QUEUE[-1]["id"] > after) and time.time() < end:
                     QCOND.wait(timeout=end - time.time())
                 out = [c for c in QUEUE if c["id"] > after]
-                del QUEUE[:max(0, len(QUEUE) - 50)]
             PAGE["seen"] = time.time()
             return self.send_json(200, {"events": out})
         if path.startswith("/v1/"):
@@ -589,30 +642,47 @@ class H(BaseHTTPRequestHandler):
         finally:
             conn.close()
 
+    def read_body(self, n):
+        try:
+            return self.rfile.read(n)
+        except OSError:                                  # the client stopped sending (the socket timeout) or went away
+            self.close_connection = True
+            return None
+
     def do_POST(self):
         path = self.path.split("?")[0]
-        n = int(self.headers.get("Content-Length") or 0)
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = -1
         if n < 0 or n > MAX_BODY:
             self.close_connection = True                 # the body is not read, so this connection cannot be reused
-            return self.send_json(413, {"error": "too large"})
-        body = self.rfile.read(n) if n else b""          # always read the body first: an unread body would be taken
-        if not self.authed():                            # for the start of the next request on a kept-alive connection
+            return self.send_json(413 if n > MAX_BODY else 400, {"error": "too large" if n > MAX_BODY else "bad Content-Length"})
+        if not self.authed():                            # the token first: nobody without it gets memory held for a body
+            if n > 64 * 1024:
+                self.close_connection = True
+            elif n and self.read_body(n) is None:        # a small body is read and dropped: left unread it would be taken
+                return                                   # for the start of the next request on a kept-alive connection
             return self.send_json(401, {"error": "missing or wrong token"})
+        body = self.read_body(n) if n else b""
+        if body is None:
+            return
         if n == 0 and not path.startswith("/v1/"):
             return self.send_json(400, {"error": "empty request"})
-        STATS["last_request"] = time.time()
         if path.startswith("/v1/"):
             STATS["v1"] = STATS.get("v1", 0) + 1
+            STATS["last_request"] = time.time()          # a sandboxed agent asking the model: counts as use
             return self.passthrough(body)
         try:
             if path == "/mcp":
-                msg = json.loads(body)
-                log("mcp POST", [m.get("method") for m in (msg if isinstance(msg, list) else [msg])], "accept", self.headers.get("Accept", "")[:60])
-                if isinstance(msg, list):
-                    out = [r for r in (mcp(m) for m in msg) if r is not None]
-                else:
-                    out = mcp(msg)
-                if out is None or out == []:
+                msg = load(body, (dict, list))
+                log("mcp POST", [m.get("method") if isinstance(m, dict) else None for m in (msg if isinstance(msg, list) else [msg])],
+                    "accept", self.headers.get("Accept", "")[:60])
+                if isinstance(msg, list):                # MCP dropped batches in 2025-06-18. Refused here so that a tool
+                    return self.send_json(400, {"jsonrpc": "2.0", "id": None,   # rule in front (OpenShell) sees every call
+                                                "error": {"code": -32600, "message": "send one JSON-RPC message per request; batches are not accepted"}})
+                out = mcp(msg)
+                if out is None:
                     self.send_response(202)
                     self.cors()
                     self.send_header("Content-Length", "0")
@@ -620,23 +690,27 @@ class H(BaseHTTPRequestHandler):
                     return
                 return self.send_json(200, out)
             if path == "/mantis/page":                   # the page tells the server what it offers and how it stands
-                d = json.loads(body)
+                d = load(body)
                 if isinstance(d.get("manifest"), dict):
                     PAGE["manifest"] = d["manifest"]
                 PAGE["state"] = d.get("state") or {}
                 PAGE["seen"] = time.time()
                 return self.send_json(200, {"ok": True})
             if path == "/mantis/result":
-                d = json.loads(body)
+                d = load(body)
+                rid = int(d.get("id", 0))
                 with QCOND:
-                    RESULTS[int(d.get("id", 0))] = {"ok": bool(d.get("ok")), "detail": str(d.get("detail", ""))[:300]}
-                    QCOND.notify_all()
+                    if rid in WAITING:                   # any other id (unasked, or answered too late) is dropped
+                        RESULTS[rid] = {"ok": bool(d.get("ok")), "detail": str(d.get("detail", ""))[:300]}
+                        QCOND.notify_all()
                 return self.send_json(200, {"ok": True})
             if path == "/mantis/chat":
                 STATS["chat"] += 1
-                return self.send_json(200, chat(json.loads(body)))
+                STATS["last_request"] = time.time()      # what counts as use: a command, a question, a frame, an MCP call
+                return self.send_json(200, chat(load(body)))
             if path == "/mantis/detect":
                 STATS["detect"] += 1
+                STATS["last_request"] = time.time()
                 q = dict(p.split("=", 1) for p in self.path.split("?", 1)[1].split("&") if "=" in p) if "?" in self.path else {}
                 conf = min(max(float(q.get("conf", 0.25)), 0.01), 0.99)
                 if FAKE_DETECT:
@@ -650,7 +724,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send_json(200, DETECTOR.run(body, conf))
             if path == "/mantis/look":
                 STATS["look"] += 1
-                code, out = look(json.loads(body))
+                STATS["last_request"] = time.time()
+                code, out = look(load(body))
                 return self.send_json(code, out)
         except ValueError as e:
             return self.send_json(400, {"error": "bad request: " + str(e)[:120]})
@@ -664,7 +739,9 @@ if __name__ == "__main__":
     host, port = A.listen.rsplit(":", 1)
     stamp = os.path.join(os.path.dirname(os.path.abspath(A.token_file)), "mantis_last_request")
 
-    def touch():  # lets a notebook or job release the VM when nobody has used it for a while
+    def touch():  # lets a notebook or job release the VM when nobody has used it for a while. Use is a command, a
+        # question, a detection frame, an MCP tool call or a model request; an open page's channel, /mantis/info and
+        # /health are not, so a forgotten tab does not hold the GPU.
         while True:
             try:
                 with open(stamp, "w") as f:

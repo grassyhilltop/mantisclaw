@@ -13,7 +13,7 @@
      Mantis.cursor.dock()                  -> Promise<boolean>; back to the resting place, where it stays as the page scrolls
 
    Also: hide(), hush() (take the bubble down), busy(on) (dots after the name and a slow pulse round the arrow while
-   the agent waits for its model), awake(on) (do not fade while true), state(), dockSpot(), el,
+   the agent waits for its model), awake(on) (kept for callers; the cursor no longer fades), state(), dockSpot(), el,
    on("tap" | "aim" | "arrive", fn). show(label) with a new label renames the cursor: the agent uses that to say who
    is driving. "aim" fires once the page has scrolled the target into view and before the cursor leaves for it, with
    the target's place in the window, so that anything lying over that spot can step aside.
@@ -28,8 +28,6 @@
   const NAME = "Mantis";
   const LABEL = NAME + " \u00b7 AI";
   const ARROW = "M2 1l14 9.5-6.2 1.3L13 20l-3.4 1.4-3.2-8.2L2 17z";
-  const IDLE_MS = 9000;          // at rest and untouched for this long: fade back a little
-  const IDLE_OPACITY = "0.6";
   const HOLD_MS = 25000;         // left out on the page with nobody driving it: go back to the resting place
   const motionQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
   const reduced = () => !!(motionQuery && motionQuery.matches);
@@ -47,9 +45,9 @@
   let label = LABEL;
   /* The arrow's tip. Viewport pixels while docked (the element is position: fixed then), document pixels otherwise. */
   let pos = { x: 0, y: 0 };
-  let docked = false, placed = false, shown = false, isBusy = false, keepAwake = false;
-  let anim = 0, endFlight = null, backstop = 0, moveSeq = 0, arcFlip = 1;
-  let idleTimer = 0, holdTimer = 0, bubbleTimer = 0, waveTimer = 0, pendingSay = null, saying = "", bubbleWatch = null;
+  let docked = false, placed = false, shown = false, isBusy = false;
+  let anim = 0, endFlight = null, backstop = 0, moveSeq = 0, arcFlip = 1, at = null;   // at: the control the cursor points at
+  let holdTimer = 0, bubbleTimer = 0, waveTimer = 0, pendingSay = null, saying = "", bubbleWatch = null;
 
   const vw = () => document.documentElement.clientWidth || window.innerWidth;
   const vh = () => document.documentElement.clientHeight || window.innerHeight;
@@ -115,13 +113,11 @@
     cursor.classList.toggle("mantis-breathe", !!yes && !reduced());
     cursor.tabIndex = yes ? 0 : -1;
   }
+  /* Fully visible once shown. It used to fade a little at rest, but the name tag is the only way in to the input, and
+     faded its white-on-green words fell below a readable contrast. */
   function wake() {
     if (!cursor) return;
     cursor.style.opacity = "1";
-    clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => {
-      if (cursor && docked && !anim && !bubble && !isBusy && !keepAwake) cursor.style.opacity = IDLE_OPACITY;
-    }, IDLE_MS);
   }
   function wave() {
     if (!cursor || reduced()) return;
@@ -182,6 +178,7 @@
   function fly(aim, ms, done) {
     ensure();
     if (endFlight) endFlight(false);                 // a flight already under way ends where it is
+    at = null;
     wake();
     setInteractive(false);
     killBubble();                                    // a bubble belongs to where the cursor was
@@ -247,12 +244,26 @@
     const r = docRect(el);
     return { x: r.cx + Math.min(30, r.width / 4), y: r.cy + Math.min(18, r.height / 4) };
   }
+  /* The lowest a control spanning left..right may reach in the window and still be seen. Along the bottom edge sit
+     things of ours that stay put while the page scrolls: the ledger's button, the connection chip on a narrow window
+     and the resting cursor. A control under one of them is not on screen: the person could not see it change. */
+  function floorFor(left, right) {
+    const h = vh(), s = dockSpot();
+    const boxes = [{ left: s.x - 16, right: s.x + 17 + flagWidth(), top: s.y - 14 }];
+    document.querySelectorAll(".mantis-ledger.mantis-float .mantis-ledger-head, #mantisLinkChip, [data-mantis-corner]").forEach((e) => {
+      const r = e.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && r.top > h / 2) boxes.push(r);
+    });
+    let y = h - 60;
+    boxes.forEach((b) => { if (b.left < right && b.right > left) y = Math.min(y, b.top - 8); });
+    return y;
+  }
   /* Scroll the control into view if it is not comfortably on screen; resolves once the page has stopped moving. */
   function intoView(el) {
     const r = el.getBoundingClientRect();
-    const h = vh(), w = vw();
-    const off = r.height < h - 120 ? (r.top < 60 || r.bottom > h - 60)
-                                   : (r.top + r.height / 2 < 60 || r.top + r.height / 2 > h - 60);
+    const w = vw(), low = floorFor(r.left, r.right);
+    const off = r.height < low - 60 ? (r.top < 60 || r.bottom > low)
+                                    : (r.top + r.height / 2 < 60 || r.top + r.height / 2 > low);
     if (!off && r.right > 0 && r.left < w) return Promise.resolve();
     el.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center", inline: "nearest" });
     return new Promise((resolve) => {
@@ -315,6 +326,7 @@
       const aim = el ? () => pointIn(el) : () => ({ x: +target.x, y: +target.y });
       fly(aim, opts.ms, (arrived) => {
         if (arrived) {
+          at = el;
           if (el) { const r = docRect(el); pulse(r.cx, r.cy, Math.min(90, Math.max(40, r.width / 3))); }
           else if (opts.ring) pulse(pos.x, pos.y);
           /* the note lands when the cursor arrives: a bubble placed mid flight would be set against a stale cursor */
@@ -330,6 +342,8 @@
   function place() {                                 // sit exactly on the resting place (after a resize, say)
     pos = dockSpot();
     apply();
+    /* where the resting cursor begins, for the ledger's button on the same edge (mantis.css keeps it short of this) */
+    document.documentElement.style.setProperty("--mantis-dock-x", Math.round(pos.x) + "px");
   }
   function dock(opts) {
     ensure();
@@ -419,6 +433,10 @@
     const tip = viewPos(), fw = flagWidth(), flipped = cursor.classList.contains("mantis-flip");
     let box = { l: flipped ? tip.x - 9 - fw : tip.x, t: tip.y, r: flipped ? tip.x + 20 : tip.x + 13 + fw, b: tip.y + 38 };
     let joined = false;
+    /* out on the page: around the control it points at too, so the words do not hide the control they are about */
+    const r0 = !docked && at && at.isConnected ? at.getBoundingClientRect() : null;
+    if (r0 && r0.width > 0 && r0.height > 0 && r0.height < 160 && r0.width < 520)
+      box = { l: Math.min(box.l, r0.left), t: Math.min(box.t, r0.top), r: Math.max(box.r, r0.right), b: Math.max(box.b, r0.bottom) };
     if (docked) {
       /* at rest the input may be open right above the cursor: speak from above the pair, not over the input */
       document.querySelectorAll("[data-mantis-avoid]").forEach((el) => {
@@ -505,7 +523,6 @@
     return api;
   }
   function awake(yes) {
-    keepAwake = !!yes;
     if (cursor) wake();
     return api;
   }
@@ -518,7 +535,9 @@
 
   /* The window changed size, a keyboard came up, or a web font arrived and the name tag grew: stay on the spot. */
   function settle() {
-    document.documentElement.style.setProperty("--mantis-kb", keyboard() + "px");
+    const v = window.visualViewport, root = document.documentElement.style;
+    root.setProperty("--mantis-kb", keyboard() + "px");
+    root.setProperty("--mantis-vh", Math.round(v && Math.abs(v.scale - 1) <= 0.01 ? v.height : vh()) + "px");
     if (cursor && docked && !anim) place();
     else { lift(); orientFlag(); }
   }

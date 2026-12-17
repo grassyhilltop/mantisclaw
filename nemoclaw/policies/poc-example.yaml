@@ -3,7 +3,7 @@
 # Remove: nemoclaw <sandbox> policy remove poc-example --yes
 preset:
   name: poc-example
-  description: "Read-only access to example.com for curl (tiny-cua proof of concept)"
+  description: "Read-only access to example.com for curl (an example preset)"
 
 network_policies:
   poc_example:

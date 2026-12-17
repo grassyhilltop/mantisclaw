@@ -168,9 +168,13 @@ async function main() {
           cov.covered.length + " of " + cov.controls + " controls seen at " + cov.places + " places; a little scrolling frees any of them)",
           cov.controls > 20 && cov.places > 3 && cov.covered.filter((c) => c.at === 0).length === 0 && cov.covered.length / cov.controls < 0.05, cov);
 
+    let st = await page.evaluate(() => ({ card: document.getElementById("mantisIntro").textContent.replace(/\s+/g, " "), flag: document.querySelector(".mantis-flag .mantis-name").textContent,
+                                           opacity: getComputedStyle(document.querySelector(".mantis-cursor")).opacity }));
+    check("real page, at rest: the card says how to talk to the agent (the green Mantis cursor at the bottom right, or /), and the cursor says 'not connected', at full opacity, until something can answer",
+          /tap the green Mantis cursor at the bottom right, or press \/\./.test(st.card) && st.flag === "Mantis \u00b7 not connected" && st.opacity === "1", st);
     await page.evaluate(() => Mantis.chat.open());
     await sleep(300);
-    let st = await page.evaluate(() => {
+    st = await page.evaluate(() => {
       const n = document.querySelector("#mantisChat .mantis-need");
       return { need: n.textContent, buttons: [...n.querySelectorAll("button")].filter((b) => !b.hidden).map((b) => b.textContent),
                chips: [...document.querySelectorAll("#mantisChat .mantis-chip")].map((b) => b.textContent), names: Mantis.actions.manifest().actions.map((a) => a.name) };
@@ -239,6 +243,12 @@ async function main() {
     check("real page: connecting through the real connect code turns practice mode off; 'set confidence 0.3' goes to the server and moves the real slider; the header shows the speed",
           st.connected && st.practice === false && st.flag === "Mantis \u00b7 AI" && turn.mode === "model" && turn.entries.some((e) => e.kind === "did" && e.name === "set_confidence") &&
           parseFloat(await page.evaluate(() => document.getElementById("s1Conf").value)) === 0.3 && /model fake/.test(head) && /round trip/.test(head) && /server/.test(head), [st, turn, head]);
+    await page.evaluate(() => { Mantis.chat.close(); Mantis.link.open(); });
+    await sleep(300);
+    await page.click("#mantisLinkTalk");
+    await sleep(300);
+    st = await page.evaluate(() => ({ panel: !document.getElementById("mantisLinkPanel").hidden, chat: Mantis.chat.isOpen, focus: document.activeElement.className }));
+    check("real page, connected: the panel's 'Talk to it' button closes the panel and opens the input, ready to type", !st.panel && st.chat && /mantis-input/.test(st.focus), st);
     turn = await ask(page, 'call open_url({"url":"evil"})');
     ref = turn.entries.find((e) => e.kind === "refused");
     check("real page, connected: a forbidden call comes back refused by the server's guard (rule G2) and nothing is pressed",
@@ -286,10 +296,40 @@ async function main() {
     await shot(page, "agent-dark-1440.png");
     await page.evaluate(() => { document.documentElement.setAttribute("data-theme", "light"); Mantis.chat.close(); });
 
-    await page.evaluate(() => Mantis.link.disconnect());
+    /* ---------- a link to another server arrives while frames go to this one ---------- */
+    await page.evaluate(() => { Mantis.agent.openLedger(false); Mantis.remote.set(true); });
+    const other = SERVER.replace("127.0.0.1", "localhost");
+    await page.evaluate(([u, k]) => { location.hash = "u=" + u + "&k=" + k; }, [other, token]);
+    await page.waitForSelector("#mantisLinkAccept", { timeout: 10000 });
+    st = await page.evaluate(() => ({ ask: document.getElementById("mantisLinkAsk").innerText, on: Mantis.remote.stats().on }));
+    await page.click("#mantisLinkAccept");
+    await page.waitForFunction((u) => Mantis.link.status.connected && Mantis.link.status.url === u, other, { timeout: 15000 }).catch(() => {});
+    const moved = await page.evaluate(() => ({ url: Mantis.link.status.url, on: Mantis.remote.stats().on, note: Mantis.remote.stats().note }));
+    check("real page: a link to another server, while camera frames go to this one, says so before the click; after it frames stop and the panel says why (they never follow the link by themselves)",
+          st.on === true && /Camera frames are going to that server now/.test(st.ask) && moved.url === other && moved.on === false && /another server/.test(moved.note), [st, moved]);
+    await page.evaluate(([u, k]) => Mantis.link.connect(u, k), [SERVER, token]);
+
+    await page.evaluate(() => Mantis.link.open());
     await sleep(300);
+    await page.click("#mantisLinkDisconnect");
+    await sleep(300);
+    st = await page.evaluate(() => ({ connected: Mantis.link.status.connected, msg: document.getElementById("mantisLinkMsg").textContent, err: document.getElementById("mantisLinkMsg").classList.contains("err"),
+                                      tab: (document.querySelector("#mantisLinkPanel [role=tab][aria-selected=true]") || {}).textContent }));
+    check("real page: Disconnect says that it disconnected, from where, and stays on the tab that was used ('This computer' for a server on this computer)",
+          !st.connected && st.msg === "Disconnected from " + SERVER + "." && !st.err && st.tab === "This computer", st);
+    await page.evaluate(() => Mantis.link.close());
     const gone = await page.evaluate(async () => { const tn = await Mantis.agent.handle("set confidence 0.6"); return tn.entries.map((e) => e.kind + ": " + e.detail).join(" | "); });
     check("real page: after Disconnect a request is not sent, and it says no server is connected", /^error: No agent server is connected/.test(gone), gone);
+    await ctx.close();
+
+    /* ====================== 720 x 430: a laptop at 200% zoom ====================== */
+    ({ ctx, page } = await open(browser, { viewport: { width: 720, height: 430 } }, errors));
+    await page.evaluate(() => { Mantis.agent.practice(true); Mantis.link.open("local"); });
+    await sleep(400);
+    bx = await page.evaluate(BOXES);
+    st = await page.evaluate(() => { const p = document.getElementById("mantisLinkPanel"); return { scrolls: p.scrollHeight > p.clientHeight }; });
+    check("real page, 720 x 430 (200% zoom): the connect panel ends above the resting cursor, so its name tag covers none of the panel's buttons; the panel scrolls instead",
+          !!bx.panel && apart(bx.panel, bx.cursor) && bx.panel.t >= 0 && st.scrolls, [bx, st]);
     await ctx.close();
 
     /* ====================== 390 x 844 ====================== */
@@ -335,6 +375,54 @@ async function main() {
     check("real page, 390 x 844: the ledger opens inside the window, above the connection chip, and collapses again",
           !!bx.body && bx.body.l >= 0 && bx.body.r <= bx.w && bx.body.t >= 0 && apart(bx.body, bx.chip), bx);
     await page.locator(".mantis-ledger-head").tap();
+
+    /* a control that lies under the ledger's button: scrolled up into the clear band before the cursor lands on it */
+    await docked(page).catch(() => {});
+    await page.evaluate(() => { Mantis.chat.close(); const r = document.getElementById("s1Depth").getBoundingClientRect(), h = document.querySelector(".mantis-ledger-head").getBoundingClientRect();
+                                window.scrollBy(0, r.top - (h.top + 4)); });
+    await sleep(300);
+    const hidden = await page.evaluate(() => { const r = document.getElementById("s1Depth").getBoundingClientRect(), t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+                                               return !!t && !!t.closest(".mantis-ledger, #mantisLayer, #mantisLinkChip"); });
+    await page.evaluate(() => {
+      window.__clear = null;
+      Mantis.cursor.on("arrive", (a) => {
+        if (!a.target || a.target.id !== "s1Depth" || window.__clear) return;
+        const r = a.target.getBoundingClientRect(), t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        const low = Math.min(...[".mantis-ledger-head", "#mantisLinkChip"].map((q) => document.querySelector(q).getBoundingClientRect().top));
+        window.__clear = { bottom: r.bottom, low: low, top: t ? (t.id || t.className) : null, ours: !!t && !!t.closest(".mantis-ledger, #mantisLinkChip, #mantisChat") };
+      });
+    });
+    n0 = await page.evaluate(() => Mantis.agent.turns.length);
+    await page.evaluate(() => Mantis.agent.handle(document.getElementById("s1Depth").checked ? "depth off" : "depth on"));
+    await turnDone(page, n0);
+    const clear = await page.evaluate(() => window.__clear);
+    check("real page, 390 x 844: a control that lies under the ledger's button is scrolled up above the fixed things on the bottom edge before the cursor lands, so it is seen changing",
+          hidden === true && !!clear && clear.bottom < clear.low && clear.ours === false, [hidden, clear]);
+
+    /* the input with a phone's keyboard up (its height stood in by the test): the header and the field stay on screen */
+    await docked(page).catch(() => {});
+    await page.evaluate(() => Mantis.chat.open());
+    await page.evaluate(() => { const s = document.documentElement.style; s.setProperty("--mantis-kb", "320px"); s.setProperty("--mantis-vh", (innerHeight - 320) + "px"); });
+    await sleep(200);
+    st = await page.evaluate(() => { const c = document.getElementById("mantisChat"), r = c.getBoundingClientRect(), hd = c.querySelector(".mantis-head").getBoundingClientRect(), f = c.querySelector(".mantis-input").getBoundingClientRect();
+                                     return { top: r.top, head: hd.top, field: f.bottom, limit: innerHeight - 320, focus: document.activeElement.className }; });
+    check("real page, 390 x 844, a 320 px keyboard: the input fits above it, header and field on screen (the list of exchanges gives way); opening it on a touch screen does not bring the keyboard up by itself",
+          st.top >= 0 && st.head >= 0 && st.field <= st.limit && !/mantis-input/.test(st.focus), st);
+    await page.evaluate(() => { const s = document.documentElement.style; s.setProperty("--mantis-kb", "0px"); s.removeProperty("--mantis-vh"); Mantis.chat.close(); });
+
+    /* connected on a phone: the panel's last row stays clear of the ledger's button and the cursor */
+    await page.evaluate(([u, k]) => Mantis.link.connect(u, k), [SERVER, token]);
+    await docked(page).catch(() => {});
+    await page.evaluate(() => Mantis.link.open());
+    await sleep(400);
+    bx = await page.evaluate(BOXES);
+    st = await page.evaluate(() => { const d = document.getElementById("mantisLinkDisconnect").getBoundingClientRect(), t = document.elementFromPoint(d.left + d.width / 2, d.top + d.height / 2);
+                                     return { x: d.left + d.width / 2, y: d.top + d.height / 2, top: t ? t.id : null }; });
+    await page.touchscreen.tap(st.x, st.y);
+    await sleep(300);
+    const after2 = await page.evaluate(() => ({ connected: Mantis.link.status.connected, ledger: Mantis.agent.ledgerOpen }));
+    check("real page, 390 x 844, connected: the panel sits above the ledger's button and the resting cursor, and a tap on Disconnect disconnects (it used to open the ledger)",
+          !!bx.panel && apart(bx.panel, bx.head) && apart(bx.panel, bx.cursor) && apart(bx.panel, bx.chip) && st.top === "mantisLinkDisconnect" && after2.connected === false && after2.ledger === false, [bx, st, after2]);
     await ctx.close();
 
     const ours = errors.filter((e) => /\/mantis\/(cursor|chat|agent)\.js/.test(e.stack));

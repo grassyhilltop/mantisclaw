@@ -21,10 +21,11 @@
    Mantis.actions.run, and answers (POST /mantis/result). Mantis.link.status.info.page_channel says whether it runs.
    The page's own checks apply to every such action, exactly as to one from the chat.
 
-   An idle tab must not hold a GPU. The server counts every request that carries the token as use, and a Colab
-   notebook releases its GPU after a while without use. So the channel rests after 10 minutes in which nobody used the
-   page (no chat, no action, no click or key here, nothing asked from outside) and starts again at the next use; and
-   the check that the server is still there (/health, every 30 s, only while this tab is in front) carries no token. */
+   An idle tab must not hold a GPU. A Colab notebook releases its GPU after a while without use, and the server counts
+   only real use (a chat turn, a question about the picture, a detection frame, an MCP tool call), so the channel's
+   own requests keep nothing alive. Even so the channel rests after 10 minutes in which nobody used the page (no chat,
+   no action, no click or key here, nothing asked from outside) and starts again at the next use; and the check that
+   the server is still there (/health, every 30 s, only while this tab is in front) carries no token. */
 (function () {
   'use strict';
   const Mantis = window.Mantis = window.Mantis || {};
@@ -36,7 +37,7 @@
 
   const TOKEN_GONE = 'The server no longer accepts the token. It may have restarted with a new one.';
   let st = { mode: 'none', url: '', connected: false, info: null };
-  let token = '', lastError = '', pending = null, busy = false, gone = false, misses = 0, tab = 'local';
+  let token = '', lastError = '', notice = '', pending = null, busy = false, gone = false, misses = 0, tab = 'local';
   const listeners = { change: new Set() };
   function emit() {
     paint();
@@ -90,7 +91,7 @@
       c = cleanUrl(rawUrl);
       if (!tok) throw new LinkError('token', 'Paste the token too. The server prints where it keeps it.');
     } catch (e) { lastError = e.message; paint(); throw e; }
-    busy = true; lastError = ''; pending = null; gone = false; paint();
+    busy = true; lastError = ''; notice = ''; pending = null; gone = false; paint();
     try {
       let h;
       try {
@@ -119,9 +120,15 @@
       throw e;
     } finally { busy = false; emit(); }
   }
+  /* Disconnect says so, and stays on the tab the person came from. A Colab notebook does not hear of it: its GPU runs on
+     until it is stopped there or releases itself (the notebook's IDLE_MIN, 30 minutes without use by default). */
   function disconnect() {
+    const was = st.connected ? { url: st.url, mode: st.mode } : null;
     chanStop();
     token = ''; lastError = ''; pending = null; gone = false; misses = 0;
+    notice = !was ? '' : `Disconnected from ${was.url}.` + (was.mode === 'colab'
+      ? ' If it is your Colab notebook, it keeps its GPU until you stop it there (Runtime > Disconnect and delete runtime) or it has gone 30 minutes without use.' : '');
+    if (was) tab = was.mode === 'local' ? 'local' : 'colab';
     try { sessionStorage.removeItem(STORE); } catch (e) { /* storage blocked */ }
     st = { mode: 'none', url: '', connected: false, info: null };
     emit();
@@ -237,7 +244,7 @@
       if (!live()) break;
       if (chan.fails) { chan.fails = 0; emit(); chanPost(); }
       // Asked before this page was listening (it had just connected, reloaded or lost the server for a moment): never
-      // carried out late. The server keeps its last 50 requests and hands such a list back at once, while a new request
+      // carried out late. The server keeps its last 500 requests and hands such a list back at once, while a new request
       // is one the page has waited for. So what the first answer brings is carried out only if that answer is known
       // to have been waited for on the network; in doubt it is dropped (the one who asked hears "no answer" and asks again).
       let backlog = false;
@@ -304,7 +311,8 @@
 .mantis-link-chip[data-state="on"] .mantis-link-dot { background: var(--ok, #15803d); }
 .mantis-link-chip[data-state="busy"] .mantis-link-dot, .mantis-link-chip[data-state="ask"] .mantis-link-dot { background: var(--warn, #b45309); }
 .mantis-link-chip[data-state="lost"] .mantis-link-dot { background: var(--bad, #b91c1c); }
-.mantis-link-panel { position: fixed; top: 48px; right: 12px; z-index: 2147482000; width: min(420px, calc(100vw - 24px)); max-height: calc(100vh - 60px); overflow: auto;
+.mantis-link-panel { position: fixed; top: 48px; right: 12px; z-index: 2147482000; width: min(420px, calc(100vw - 24px)); overflow: auto;
+  max-height: calc(var(--mantis-vh, 100vh) - 124px - var(--mantis-lift, 0px));   /* ends above the agent's resting cursor (cursor.js sets these) */
   background: var(--card, #fff); color: var(--ink, #1a1a1a); border: 1px solid var(--line, #e5e2db); border-radius: 12px; box-shadow: 0 10px 40px rgba(0,0,0,.22);
   padding: 14px; display: grid; gap: 10px; font: 14px/1.45 var(--f-body, system-ui, sans-serif); }
 .mantis-link-panel[hidden] { display: none; }
@@ -332,7 +340,10 @@
 .mantis-link-info dd { margin: 0; font: 12.5px var(--f-mono, ui-monospace, monospace); overflow-wrap: anywhere; }
 .mantis-link-ask { border: 1px solid var(--warn, #b45309); border-radius: 8px; padding: 10px; display: grid; gap: 8px; }
 .mantis-link-ask b { overflow-wrap: anywhere; }
-@media (max-width: 640px) { .mantis-link-chip { top: auto; bottom: 10px; } .mantis-link-panel { top: auto; bottom: 48px; } }`;
+/* a narrow window: the chip moves to the bottom edge, and the panel rests above the ledger's button and the resting
+   cursor that share that edge (as the agent's input does), so its last row (Disconnect, a message) can always be reached */
+@media (max-width: 640px) { .mantis-link-chip { top: auto; bottom: 10px; }
+  .mantis-link-panel { top: auto; bottom: calc(76px + var(--mantis-lift, 0px) + var(--mantis-kb, 0px)); max-height: calc(var(--mantis-vh, 100vh) - 88px - var(--mantis-lift, 0px)); } }`;
   const h = (tag, attrs, ...kids) => {
     const e = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs || {})) { if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v); }
@@ -344,7 +355,7 @@
     b.addEventListener('click', async () => { try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; } catch (e) { b.textContent = 'Select it'; } setTimeout(() => { b.textContent = 'Copy'; }, 1500); });
     return h('div', { class: 'mantis-link-cmd' }, h('code', { text }), b);
   };
-  let chip, chipText, panel, body, built = false;
+  let chip, chipText, panel, body, built = false, shownMsg = '';
   const field = { url: null, token: null, tab: '' };
   const extras = h('div', { id: 'mantisLinkExtras', style: 'display:grid;gap:8px' });   // other MantisClaw scripts put their switches here; shown while connected
   function build() {
@@ -362,7 +373,7 @@
   }
   function open(which) {
     build(); if (!panel) return;
-    if (which === 'local' || which === 'colab') { tab = which; if (!st.connected && !busy) lastError = ''; }   // asked for by name (the card's button): a fresh start, without an older message
+    if (which === 'local' || which === 'colab') { tab = which; if (!st.connected && !busy) lastError = notice = ''; }   // asked for by name (the card's button): a fresh start, without an older message
     panel.hidden = false; chip.setAttribute('aria-expanded', 'true'); paint();
     if (st.connected) refreshInfo();                    // what the server reports, as it is now (a detector may have finished loading)
   }
@@ -372,7 +383,7 @@
     catch (e) { /* call() has already said so if the server is gone */ }
   }
   function close() { if (!panel) return; panel.hidden = true; chip.setAttribute('aria-expanded', 'false'); }
-  const say = () => h('div', { class: 'mantis-link-msg' + (lastError ? ' err' : ''), role: 'status', id: 'mantisLinkMsg', text: busy ? 'Connecting…' : lastError });
+  const say = () => h('div', { class: 'mantis-link-msg' + (lastError ? ' err' : ''), role: 'status', id: 'mantisLinkMsg', text: busy ? 'Connecting…' : lastError || notice });
   function form(defUrl) {
     // what was typed stays through a repaint of the same tab; else the address last tried here, else the usual one
     const typed = field.tab === tab && field.url ? { url: field.url.value, token: field.token.value } : null;
@@ -389,7 +400,7 @@
   }
   /* The page channel in a few words, for the panel. */
   const chanText = () => (chan.on ? (chan.fails >= 2 ? 'not reaching the server; trying again'
-      : `listening: an agent on the server’s MCP endpoint can ask for this page’s actions${chan.did || chan.refused ? ` (${chan.did} done, ${chan.refused} refused by the guard)` : ''}` +
+      : `listening: another agent that holds the token can ask this page to press its controls, through the server (MCP); each request is checked and listed in the ledger${chan.did || chan.refused ? ` (${chan.did} done, ${chan.refused} refused by the guard)` : ''}` +
         `${chan.dropped ? `; ${chan.dropped} asked before this page listened ${chan.dropped === 1 ? 'was' : 'were'} not carried out` : ''}`)
     : chan.resting ? `resting after ${Math.round(CHAN_IDLE_MS / 60000)} minutes without use, so an idle tab holds no GPU; any click here wakes it`
     : chan.none ? 'this server has no channel for them' : 'off');
@@ -415,16 +426,23 @@
     if (st.connected || pending) field.tab = '';
     body.replaceChildren();
     if (pending) {
+      let sending = false;
+      try { sending = !!(Mantis.remote && Mantis.remote.stats && Mantis.remote.stats().on); } catch (e) { sending = false; }
       body.append(h('div', { class: 'mantis-link-ask', id: 'mantisLinkAsk' },
         h('div', {}, 'A link gave this page a server to use:', h('br'), h('b', { text: pending.url })),
-        h('p', { text: 'Connect only if you started this server yourself. What you ask, and camera frames when you turn that on, go to it.' + (st.connected ? ` This page is connected to ${st.url} now; connecting replaces that.` : '') }),
+        h('p', { text: 'Connect only if you started this server yourself. What you ask, and camera frames when you turn that on, go to it.' +
+          (st.connected ? ` This page is connected to ${st.url} now; connecting replaces that.` : '') +
+          (st.connected && sending ? ' Camera frames are going to that server now; connecting stops them, and they go to the new server only if you turn that on again.' : '') }),
         h('div', { class: 'mantis-link-row' },
           h('button', { type: 'button', class: 'mantis-link-go', id: 'mantisLinkAccept', text: 'Connect', disabled: busy, onclick: () => { const p = pending; connect(p.url, p.token).catch(() => {}); } }),
           h('button', { type: 'button', id: 'mantisLinkDecline', text: 'No', onclick: () => { pending = null; paint(); } }))), say());
     } else if (st.connected) {
       const i = st.info || {}, det = i.detector, pol = i.policy || {};
+      const talk = () => { close(); try { if (Mantis.chat && typeof Mantis.chat.open === 'function') Mantis.chat.open(); } catch (e) { console.error(e); } };
       body.append(
-        h('p', {}, 'Connected to ', h('b', { text: st.url }), '. Ask in the chat: the agent can only press this page’s own controls.'),
+        h('p', {}, 'Connected to ', h('b', { text: st.url }), '. To talk to the agent, tap the green Mantis cursor at the bottom right, or press /. ' +
+          'It can only press this page’s own controls.'),
+        h('div', { class: 'mantis-link-row' }, h('button', { type: 'button', class: 'mantis-link-go', id: 'mantisLinkTalk', text: 'Talk to it', onclick: talk })),
         h('dl', { class: 'mantis-link-info', id: 'mantisLinkInfo' },
           h('dt', { text: 'GPU' }), h('dd', { text: gpuText(i.gpu) }),
           h('dt', { text: 'Model' }), h('dd', { text: i.model || 'not reported' }),
@@ -435,28 +453,41 @@
         say(),
         h('div', { class: 'mantis-link-row' }, h('button', { type: 'button', id: 'mantisLinkDisconnect', text: 'Disconnect', onclick: disconnect })));
     } else {
-      const pick = t => () => { tab = t; lastError = ''; paint(); };
+      const pick = t => () => { tab = t; lastError = notice = ''; paint(); };
+      const ext = (href, text) => h('a', { href, target: '_blank', rel: 'noopener', text });
       body.append(
         h('p', { text: 'The agent’s language model runs on a server you start. Pick where:' }),
         h('div', { class: 'mantis-link-tabs', role: 'tablist' },
           h('button', { type: 'button', role: 'tab', id: 'mantisLinkTabLocal', 'aria-selected': String(tab === 'local'), text: 'This computer', onclick: pick('local') }),
-          h('button', { type: 'button', role: 'tab', id: 'mantisLinkTabColab', 'aria-selected': String(tab === 'colab'), text: 'A free Colab GPU', onclick: pick('colab') })));
+          h('button', { type: 'button', role: 'tab', id: 'mantisLinkTabColab', 'aria-selected': String(tab === 'colab'), text: 'A Colab GPU', onclick: pick('colab') })));
+      // The token is written by Python itself, not by a shell's "> file": Windows PowerShell 5 would write that as UTF-16.
       if (tab === 'local') body.append(
         h('ol', { class: 'mantis-link-steps' },
-          h('li', {}, 'Install Ollama from ollama.com, then get the model:', cmd('ollama pull nemotron-3.5-bolt:e2b')),
+          h('li', {}, 'Install Ollama (', ext('https://ollama.com', 'ollama.com'), '). Then, in a terminal, get the model: about 4 GB, quickest on an NVIDIA GPU.',
+            cmd('ollama pull nemotron-3.5-bolt:e2b')),
           h('li', {}, 'Get MantisClaw:', cmd(`git clone ${REPO}\ncd mantisclaw`)),
-          h('li', {}, 'Make a token and start the server:', cmd('python3 -c "import secrets; print(secrets.token_urlsafe(24))" > mantis_token\npython3 server/mantis_server.py --token-file mantis_token')),
-          h('li', {}, 'Paste the token here (it is the text in the file mantis_token):')),
+          h('li', {}, 'Make a token and start the server (on Windows, type python instead of python3):',
+            cmd('python3 -c "import secrets; open(\'mantis_token\', \'w\').write(secrets.token_urlsafe(24))"\npython3 server/mantis_server.py --token-file mantis_token')),
+          h('li', {}, 'Paste the token here. It is the text in the file mantis_token: show it with ', h('code', { text: 'cat mantis_token' }),
+            ' (Windows: ', h('code', { text: 'type mantis_token' }), ').')),
         ...form(LOCAL_URL));
       else body.append(
         h('ol', { class: 'mantis-link-steps' },
-          h('li', {}, 'Open the notebook and run its cells (a free T4 GPU is enough):',
+          h('li', {}, 'Open the notebook on a paid runtime (Pay As You Go or Pro; a T4 GPU is enough, about 1.3 compute units an hour): Colab does not allow ' +
+            'free runtimes to be driven mainly from another web page. Sign in with Google and choose Runtime > Run all. Colab warns that the notebook ' +
+            'was not written by Google: choose Run anyway.',
             h('div', { class: 'mantis-link-row', style: 'margin-top:4px' }, h('a', { class: 'mantis-link-go', id: 'mantisLinkColab', href: NOTEBOOK, target: '_blank', rel: 'noopener', text: 'Open the notebook in Colab' }))),
-          h('li', { text: 'Its last cell prints a link back to this page. Open that link, or paste the address and token it prints here:' })),
+          h('li', { text: 'About two minutes later, step 4 prints a link back to this page. Scroll up to it: the notebook keeps running below it, ' +
+            'and its tab must stay open while you use the agent.' }),
+          h('li', { text: 'Open that link, or paste the address and token step 4 prints here:' })),
         ...form(''));
       body.append(say());
     }
     if (keep) { const e = document.getElementById(keep); if (e) e.focus(); }
+    /* a new message is brought into view: in a short window the panel scrolls, and it is the line that says what to do */
+    const said = busy ? '' : lastError || notice;
+    if (said && said !== shownMsg) { const m = document.getElementById('mantisLinkMsg'); if (m && m.scrollIntoView) m.scrollIntoView({ block: 'nearest' }); }
+    shownMsg = said;
   }
 
   /* ---- on load: a link's address and token, or this tab's earlier connection ---- */

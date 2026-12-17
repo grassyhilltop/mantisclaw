@@ -24,7 +24,7 @@
 
   const NO_DETECTOR = 'This server has no detector. Start it with --detector yolo26n.pt';
   const LOADING = 'The detector is still loading on the server. Waiting for it.', RETRY_MS = 2500;
-  let on = false, gen = 0, fails = 0, note = '', loading = false;
+  let on = false, gen = 0, fails = 0, note = '', loading = false, server = '';   // server: where frames go while on
   let sent = 0, got = 0, model = '', backend = '', last = null;
   const trips = [], infers = [], servers = [], encodes = [], stamps = [];
   const med = a => { if (!a.length) return null; const s = a.slice().sort((x, y) => x - y); return s[s.length >> 1]; };
@@ -108,7 +108,7 @@
       if (!link || !link.status.connected) { note = 'Connect the agent first.'; ui(); return false; }
       const info = link.status.info || {};
       if (!info.detector || info.detector.state === 'failed') { note = NO_DETECTOR; ui(); return false; }
-      on = true; fails = 0; note = ''; sent = 0; got = 0; last = null; loading = false;
+      on = true; fails = 0; note = ''; sent = 0; got = 0; last = null; loading = false; server = link.status.url;
       for (const a of [trips, infers, servers, encodes, stamps]) a.length = 0;
       const g = ++gen; nextAt = 0; shownAt = 0; layout();
       for (let i = 0; i < IN_FLIGHT; i++) loop(g, i);
@@ -191,7 +191,7 @@
   }
 
   /* ---- the switch in the agent panel, and the numbers beside the page's own ---- */
-  let row = null, box = null, nums = null, msg = null, perf = null, kv = null;
+  let row = null, box = null, words = null, nums = null, msg = null, perf = null, kv = null;
   const f1 = v => (v == null ? '–' : v < 10 ? v.toFixed(1) : v.toFixed(0));
   function ui() {
     const link = Mantis.link;
@@ -199,7 +199,7 @@
       ensure();
       box = document.createElement('input'); box.type = 'checkbox'; box.id = 'mantisRemoteOn';
       box.addEventListener('change', () => set(box.checked));
-      const lab = document.createElement('label'); lab.append(box, 'Detect on the GPU server');
+      const lab = document.createElement('label'); words = document.createElement('span'); lab.append(box, words);
       msg = document.createElement('div'); msg.className = 'mantis-remote-note'; msg.id = 'mantisRemoteNote';
       nums = document.createElement('div'); nums.className = 'mantis-remote-nums'; nums.id = 'mantisRemoteNums';
       row = document.createElement('div'); row.className = 'mantis-remote-row'; row.id = 'mantisRemoteRow'; row.append(lab, msg, nums);
@@ -207,6 +207,7 @@
     }
     if (!row) return;
     const info = link && link.status.connected ? link.status.info || {} : null, det = info && info.detector && info.detector.state !== 'failed';
+    words.textContent = info && !info.gpu ? 'Detect on the server (it reports no GPU)' : 'Detect on the GPU server';
     box.checked = on; box.disabled = !det && !on;
     msg.classList.toggle('err', !!note && !on);
     msg.textContent = note || (!info ? '' : !det ? NO_DETECTOR : on ? 'Camera frames are going to your server, up to ' + IN_FLIGHT + ' at once, about 640 pixels wide. Its boxes are the dashed ones.'
@@ -249,7 +250,13 @@
   Mantis.remote = { set, stats };
   function start() {
     ui();
-    if (Mantis.link && Mantis.link.on) Mantis.link.on('change', s => { if (!s.connected && on) stop(''); ui(); });
+    /* Frames go only to the server they were switched on for. Connecting to another one (a new link, perhaps from a
+       page that is not the person's) stops them; they go there only if the person turns this on again. */
+    if (Mantis.link && Mantis.link.on) Mantis.link.on('change', s => {
+      if (on && !s.connected) stop('');
+      else if (on && s.url !== server) stop('This page now uses another server, so frames stopped going to the last one. Turn this on again to send them to the new one.');
+      ui();
+    });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

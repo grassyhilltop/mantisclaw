@@ -200,8 +200,11 @@ async function main() {
     await page.goto(PAGE);
     await page.waitForFunction(() => window.Mantis && Mantis.cursor && Mantis.cursor.state().docked && !Mantis.cursor.state().flying, null, { timeout: 15000 });
     let s = await page.evaluate(() => Object.assign(Mantis.cursor.state(), { w: innerWidth, h: innerHeight, flag: document.querySelector(".mantis-flag").textContent }));
-    check("the cursor is on the page, at rest at the bottom right, labelled 'Mantis \u00b7 AI'",
-          s.shown && s.docked && s.flag === "Mantis \u00b7 AI" && s.x > s.w * 0.75 && s.y > s.h * 0.85 && s.y < s.h, s);
+    check("the cursor is on the page, at rest at the bottom right, labelled 'Mantis \u00b7 not connected' while nothing can answer",
+          s.shown && s.docked && s.flag === "Mantis \u00b7 not connected" && s.x > s.w * 0.75 && s.y > s.h * 0.85 && s.y < s.h, s);
+    await sleep(10000);                                           // it used to fade to 0.6 after 9 s at rest, and its name with it
+    s = await page.evaluate(() => getComputedStyle(document.querySelector(".mantis-cursor")).opacity);
+    check("at rest the cursor and its name tag stay fully visible (white on green keeps its contrast)", s === "1", s);
 
     const blocks = await page.evaluate(() => {
       const layer = document.getElementById("mantisLayer"), el = document.getElementById("dvHands"), r = el.getBoundingClientRect();
@@ -292,7 +295,7 @@ async function main() {
                buttons: [...n.querySelectorAll("button")].filter((b) => !b.hidden).map((b) => b.textContent) };
     });
     check("the 'Practice mode' button turns practice mode on, labelled in the input '" + PRACTICE + "' and on the cursor 'Mantis \u00b7 practice mode'",
-          p.on === true && p.line === PRACTICE && p.lineShown && p.flag === "Mantis \u00b7 practice mode" && p.bubble.includes(PRACTICE) && p.buttons.join("|") === "Connect|Stop", p);
+          p.on === true && p.line === PRACTICE && p.lineShown && p.flag === "Mantis \u00b7 practice mode" && p.bubble.includes(PRACTICE) && p.buttons.join("|") === "Connect|Leave practice mode", p);
     chips = await pr.evaluate(() => {
       const shown = [...document.querySelectorAll("#mantisChat .mantis-chip")].map((b) => b.textContent), m = Mantis.actions.manifest();
       return { shown: shown, doable: shown.map((text) => { const calls = Mantis.agent.match(text, m); return calls.length > 0 && calls.every((c) => Mantis.actions.check(c.name, c.args).allow); }) };
@@ -339,7 +342,24 @@ async function main() {
           (await arrivals(pr)).filter((a) => a.id).length === went, turn.entries);
     turn = await ask(pr, "sing me a song");
     check("practice mode: words that match no action do nothing, and it says so",
-          turn.entries.length === 1 && turn.entries[0].kind === "said" && /matched/.test(turn.entries[0].detail), turn.entries);
+          turn.entries.length === 1 && turn.entries[0].kind === "said" && /matched/.test(turn.entries[0].detail) && /what can you do/.test(turn.entries[0].detail), turn.entries);
+    before = await pr.evaluate(() => ({ depth: document.getElementById("dvDepth").checked, hands: document.getElementById("dvHands").checked }));
+    turn = await ask(pr, "turn the depth map back on and hide hands");
+    after = await pr.evaluate(() => ({ depth: document.getElementById("dvDepth").checked, hands: document.getElementById("dvHands").checked }));
+    check("practice mode: one request with an on word and an off word ('turn the depth map back on and hide hands') changes nothing and asks for one switch at a time",
+          turn.entries.length === 1 && turn.entries[0].kind === "said" && /one at a time/.test(turn.entries[0].detail) && JSON.stringify(before) === JSON.stringify(after), [turn.entries, before, after]);
+    turn = await ask(pr, "what can you do?");
+    check("practice mode: 'what can you do?' lists the controls it knows, from the manifest (and none it cannot fill, like find_things)",
+          turn.entries.length === 1 && /It knows: /.test(turn.entries[0].detail) && /depth/.test(turn.entries[0].detail) && /confidence \(a number\)/.test(turn.entries[0].detail) &&
+          !/find things/.test(turn.entries[0].detail) && !/action\u2019s name/.test(turn.entries[0].detail), turn.entries);
+    turn = await ask(pr, "find my cup");
+    check("practice mode: 'find my cup' says that needs the language model and a server",
+          turn.entries.length === 1 && /needs the language model: connect a server/.test(turn.entries[0].detail), turn.entries);
+    const nTurns = await pr.evaluate(() => Mantis.agent.turns.length);
+    await pr.locator("#mantisChat .mantis-input").fill("   ");
+    await pr.keyboard.press("Enter");
+    const empty = await pr.evaluate(() => ({ hint: document.querySelector("#mantisChat .mantis-hint").textContent, turns: Mantis.agent.turns.length }));
+    check("an empty message sends nothing and says what to do", empty.turns === nTurns && /^Type what you want the page to do/.test(empty.hint), empty);
     turn = await ask(pr, "objects hands mirror depth off, confidence 0.5, start the camera");
     const cap = { did: turn.entries.filter((e) => e.kind === "did").length, g9: turn.entries.filter((e) => e.kind === "refused" && e.rule === "G9").length };
     check("practice mode: at most 4 actions in one request, as the guard's policy has it (the rest are refused, rule G9)", cap.did === 4 && cap.g9 === 2, turn.entries);
@@ -542,17 +562,26 @@ async function main() {
     after = await page.evaluate(() => ({ state: JSON.stringify(Mantis.actions.state()), url: location.href, arrivals: window.__arrivals.filter((a) => a.id).length, opened: window.__opened }));
     check("a forbidden call: nothing on the page changed (same state, same address, no window opened, the cursor went to no control)",
           after.state === before.state && after.url === before.url && after.opened === 0 && after.arrivals === before.arrivals, [before, after]);
-    panel = await page.evaluate(() => {
+    const refusedView = () => page.evaluate(() => {
       const l = document.querySelector(".mantis-ledger"), e = l.querySelector(".mantis-entry.mantis-refused"), r = e ? e.getBoundingClientRect() : null;
-      const tally = l.querySelector(".mantis-tally-refused");
+      const tally = l.querySelector(".mantis-tally-refused"), inChat = [...document.querySelectorAll("#mantisChat .mantis-ex")].pop();
+      const c = inChat ? inChat.querySelector(".mantis-entry.mantis-refused") : null, cr = c ? c.getBoundingClientRect() : null;
       return { open: l.classList.contains("mantis-open"), seen: !!r && r.height > 0 && r.top >= 0 && r.bottom <= innerHeight, text: e ? e.innerText : "",
-               tally: tally.hidden ? "" : tally.textContent, colour: e ? getComputedStyle(e.querySelector(".mantis-tag")).color : "",
-               bubble: Mantis.cursor.state().saying, chat: document.querySelector("#mantisChat .mantis-entry.mantis-refused") ? document.querySelector("#mantisChat .mantis-entry.mantis-refused").innerText : "" };
+               tally: tally.hidden ? "" : tally.textContent, tallyBg: getComputedStyle(tally).backgroundColor, bubble: Mantis.cursor.state().saying,
+               chat: c ? c.innerText : "", chatSeen: !!cr && cr.height > 0 && cr.top >= 0 && cr.bottom <= innerHeight, chatOpen: Mantis.chat.isOpen,
+               said: inChat ? [...inChat.querySelectorAll(".mantis-entry.mantis-said")].map((x) => x.innerText).join(" | ") : "" };
     });
-    check("a forbidden call: the refusal is plainly visible (the panel opens by itself and shows 'Refused open_url', 'rule G2' and the reason)",
-          panel.open && panel.seen && /Refused\s*open_url/.test(panel.text) && /rule G2/.test(panel.text) && /never allowed/.test(panel.text) && panel.tally === "1 refused", panel);
-    check("a forbidden call: the bubble at the cursor and the list above the input say so too",
-          /Refused open_url \(rule G2\)/.test(panel.bubble) && /rule G2/.test(panel.chat), panel);
+    panel = await refusedView();
+    check("a forbidden call asked in the input: the input's list shows it plainly ('Refused open_url', 'rule G2' and the reason), and the page's own words " +
+          "'I did not do that.' stand beside it, not the model's 'ok'",
+          panel.chatOpen && panel.chatSeen && /Refused\s*open_url/.test(panel.chat) && /rule G2/.test(panel.chat) && /never allowed/.test(panel.chat) &&
+          /I did not do that\./.test(panel.said) && !/\bok\b/.test(panel.said) && turn.entries.filter((e) => e.kind === "said").map((e) => e.detail).join() === "I did not do that.", [panel, turn.entries]);
+    check("a forbidden call asked in the input is shown there once: no bubble repeats it over the page, the ledger does not open on top, and its button counts it in red",
+          panel.bubble === "" && !panel.open && panel.tally === "1 refused" && /185, 28, 28/.test(panel.tallyBg), panel);
+    await page.evaluate(() => Mantis.agent.openLedger());
+    panel = await refusedView();
+    check("a forbidden call: the ledger, opened, shows 'Refused open_url', 'rule G2' and the reason",
+          panel.open && panel.seen && /Refused\s*open_url/.test(panel.text) && /rule G2/.test(panel.text) && /never allowed/.test(panel.text), panel);
     await sleep(300);
     await shot(page, "dev-agent-refused.png");
 
@@ -586,8 +615,10 @@ async function main() {
     /* ====================== more turns ====================== */
     turn = await ask(page, "set confidence 5");
     const g6 = turn.entries.find((e) => e.kind === "refused");
-    check("a value outside the page's range is refused (rule G6) and the slider stays where it was",
-          !!g6 && g6.rule === "G6" && (await page.evaluate(() => document.getElementById("dvConf").value)) === "0.6", turn.entries);
+    const g6line = await page.evaluate(() => { const all = document.querySelectorAll("#mantisChat .mantis-entry.mantis-refused"); return all.length ? all[all.length - 1].innerText : ""; });
+    check("a value outside the page's range is refused (rule G6), the line says the range the page allows (0.05 to 0.95), and the slider stays where it was",
+          !!g6 && g6.rule === "G6" && g6.reason === "'value' is outside the range the page allows" && /allows: 0\.05 to 0\.95/.test(g6line) &&
+          (await page.evaluate(() => document.getElementById("dvConf").value)) === "0.6", [turn.entries, g6line]);
 
     turn = await ask(page, "set confidence 0.3");
     check("'set confidence 0.3' moves the slider", turn.entries.some((e) => e.kind === "did" && e.args.value === 0.3) &&
@@ -676,6 +707,19 @@ async function main() {
     o = await page.evaluate(() => ({ open: Mantis.chat.isOpen, value: document.querySelector("#mantisChat .mantis-input").value, focus: document.activeElement.className }));
     check("'/' opens the input when no field has the focus (and the slash is not typed into it)", o.open && o.value === "" && /mantis-input/.test(o.focus), o);
     await page.keyboard.press("Escape");
+    o = await page.evaluate(() => ({ open: Mantis.chat.isOpen, focus: document.activeElement.className, role: document.getElementById("mantisChat").getAttribute("role") }));
+    check("Escape gives the focus back to what opened the input (here the cursor), not to the top of the page; the input is a labelled region, not a dialog that would have to hold the focus",
+          !o.open && /mantis-cursor/.test(o.focus) && o.role === "region", o);
+    await page.evaluate(() => Mantis.agent.openLedger());
+    await page.keyboard.press("Escape");
+    o = { closed: await page.evaluate(() => !Mantis.agent.ledgerOpen) };
+    await page.evaluate(() => { Mantis.agent.openLedger(); Mantis.chat.open(); document.querySelector(".mantis-ledger .mantis-copy").focus(); });
+    await page.keyboard.press("Escape");
+    Object.assign(o, await page.evaluate(() => ({ ledger: Mantis.agent.ledgerOpen, chat: Mantis.chat.isOpen, focus: document.activeElement.className })));
+    await page.keyboard.press("Escape");
+    o.chatAfter = await page.evaluate(() => Mantis.chat.isOpen);
+    check("Escape folds the open ledger: at once when the focus is in it (the focus goes to its button and the input stays), otherwise once the input is closed",
+          o.closed && o.ledger === false && o.chat === true && /mantis-ledger-head/.test(o.focus) && o.chatAfter === false, o);
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.locator("#dvFind").click();
     await page.keyboard.type("a/b");
@@ -710,6 +754,8 @@ async function main() {
     await sleep(400);
     await shot(page, "dev-remote.png");
 
+    await page.evaluate(() => { Mantis.agent.openLedger(false); Mantis.chat.close(); });   // as a person would have it: nothing open
+    await docked(page).catch(() => {});
     before = await page.evaluate(() => JSON.stringify(Mantis.actions.state()));
     led0 = await page.evaluate(() => Mantis.agent.ledger.length);
     mcp = await mcpDo(token, "open_url", { url: "evil" });
@@ -721,6 +767,14 @@ async function main() {
     check("the outside agent asks for a forbidden action: the guard refuses it (the agent is told so), the ledger shows it with rule G2 and the reason, nothing changes",
           mcp.isError === true && /Refused by the guard \(G2\)/.test(mcp.text) && rem.entries.length === 1 && rem.entries[0].kind === "refused" && rem.entries[0].rule === "G2" &&
           rem.entries[0].by === "remote" && /never allowed/.test(rem.entries[0].reason) && rem.state === before && /rule G2/.test(rem.text) && /asked through the MCP endpoint/.test(rem.text) && rem.seen, [mcp, rem]);
+    {
+      const opened = await page.evaluate(() => ({ ledger: Mantis.agent.ledgerOpen, chat: Mantis.chat.isOpen }));
+      await page.mouse.move(700, 5);                              // the pointer away from the ledger: nobody is reading it
+      await sleep(13000);
+      const later = await page.evaluate(() => Mantis.agent.ledgerOpen);
+      check("with the input closed a refusal opens the ledger by itself, and the ledger folds again after 12 s (it does not stay over the page on later turns)",
+            opened.ledger === true && opened.chat === false && later === false, [opened, later]);
+    }
     await page.evaluate(() => Mantis.link._listen(false));
 
     led0 = await page.evaluate(() => Mantis.agent.ledger.length);
@@ -749,14 +803,19 @@ async function main() {
                             body: JSON.stringify({ answer: "A green square on a dark table.", ms: 321, model: "vision-stub", tokens_per_s: 12.5 }) });
     };
     await page.route(SERVER + "/mantis/look", visionStub);
+    const seeChip = () => page.evaluate(() => [...document.querySelectorAll("#mantisChat .mantis-chip")].map((b) => b.textContent).includes("what do you see?"));
+    await page.evaluate(() => Mantis.chat.open());
+    const chipWithout = await seeChip();
     await page.evaluate(() => { Mantis.link.status.info.vision_model = "vision-stub"; });
     turn = await ask(page, "what do you see?");
     let saidE = turn.entries.find((e) => e.kind === "said");
-    let bub = await page.evaluate(() => Mantis.cursor.state().saying);
-    check("with a vision model on the server (answered by the test), 'what do you see?' sends the current frame to /mantis/look and says the answer: ledger kind 'said', with its ms",
+    let bub = await page.evaluate(() => ({ bubble: Mantis.cursor.state().saying, list: [...document.querySelectorAll("#mantisChat .mantis-entry.mantis-said")].map((x) => x.innerText).pop() || "" }));
+    const chipWith = await seeChip();
+    check("with a vision model on the server (answered by the test), 'what do you see?' sends the current frame to /mantis/look and says the answer in the input's list: ledger kind 'said', with its ms",
           looks.length === 1 && typeof looks[0].image_b64 === "string" && looks[0].image_b64.length > 100 && !/^data:/.test(looks[0].image_b64) && looks[0].question === "what do you see?" &&
           bodies.length === 0 && turn.entries.length === 1 && !!saidE && saidE.detail === "A green square on a dark table." && saidE.ms === 321 && saidE.via === "look" &&
-          bub === "A green square on a dark table." && turn.mode === "vision" && turn.round_ms >= 0, [looks.length, bodies.length, turn.entries, bub]);
+          /A green square on a dark table\./.test(bub.list) && bub.bubble === "" && turn.mode === "vision" && turn.round_ms >= 0, [looks.length, bodies.length, turn.entries, bub]);
+    check("the 'what do you see?' example is offered only while the server can look at the picture", chipWithout === false && chipWith === true, [chipWithout, chipWith]);
     turn = await ask(page, "look around");
     check("'look around' names an action of the page, so it is an ordinary turn (the arm sweeps), not a question for the vision model",
           looks.length === 1 && bodies.length === 1 && turn.entries.some((e) => e.kind === "did" && e.name === "look_around") && (await page.evaluate(() => Mantis.actions.state().sweeps)) === 1, [looks.length, bodies.length, turn.entries]);
@@ -765,18 +824,48 @@ async function main() {
     bodies.length = 0;
 
     /* ---------- the camera frame goes along with a chat turn only when asked and only to a model that takes pictures ---------- */
-    await ask(page, "what do you see");
+    const blind = await ask(page, "what do you see");
     await page.evaluate(() => { Mantis.link.status.info.model_capabilities = ["vision"]; });
     await ask(page, "what do you see");
     await ask(page, "set depth on");
     await page.evaluate(() => { Mantis.link.status.info.model_capabilities = []; });
-    check("with no vision model, 'what do you see' is an ordinary turn; image_b64 goes along only for such a request and only when the chat model accepts images",
-          looks.length === 1 && bodies.length === 3 && !bodies[0].image_b64 && typeof bodies[1].image_b64 === "string" && bodies[1].image_b64.length > 100 &&
-          !/^data:/.test(bodies[1].image_b64) && !bodies[2].image_b64, bodies.map((b) => b && (b.image_b64 ? b.image_b64.length : 0)));
-    const h = bodies[2] ? bodies[2].history : [];
+    check("with nothing on the server that can see, 'what do you see' is answered by the page itself (no vision model; nothing is sent); " +
+          "image_b64 goes along only for such a request and only when the chat model accepts images",
+          looks.length === 1 && bodies.length === 2 && blind.entries.length === 1 && /no vision model/.test(blind.entries[0].detail) &&
+          typeof bodies[0].image_b64 === "string" && bodies[0].image_b64.length > 100 && !/^data:/.test(bodies[0].image_b64) && !bodies[1].image_b64,
+          [blind.entries, bodies.map((b) => b && (b.image_b64 ? b.image_b64.length : 0))]);
+    const h = bodies[1] ? bodies[1].history : [];
     check("each request carries a short history (at most 6 turns) and the page's manifest and state",
           Array.isArray(h) && h.length > 0 && h.length <= 12 && h[h.length - 2].role === "user" && h[h.length - 1].role === "assistant" &&
-          !!bodies[2].manifest && !!bodies[2].state, h.length);
+          !!bodies[1].manifest && !!bodies[1].state, h.length);
+
+    /* ---------- a server that sends more actions than the policy allows ---------- */
+    const tooMany = async (route) => {
+      if (route.request().method() !== "POST") { await route.continue(); return; }
+      const resp = await route.fetch(), json = await resp.json();
+      json.actions = [0, 1, 2, 3, 4, 5].map((i) => ({ name: "set_hands", args: { on: i % 2 === 1 }, rule: "G0", reason: "allowed" }));
+      json.denied = []; json.reply = "Done, all six.";
+      await route.fulfill({ response: resp, json: json });
+    };
+    await page.route(SERVER + "/mantis/chat", tooMany);
+    await page.evaluate(() => { Mantis.link.status.info.policy.max_actions_per_turn = 99; });
+    turn = await ask(page, "hands, six times");
+    await page.unroute(SERVER + "/mantis/chat", tooMany);
+    await page.evaluate(() => { Mantis.link.status.info.policy.max_actions_per_turn = 4; });
+    check("a server that claims 99 actions a turn and sends 6: the page carries out 4 and refuses the rest itself (rule G9, checked by the page)",
+          turn.entries.filter((e) => e.kind === "did").length === 4 &&
+          turn.entries.filter((e) => e.kind === "refused" && e.rule === "G9" && e.checked === "page" && /more than 4 actions/.test(e.reason)).length === 2, turn.entries);
+
+    /* ---------- the round trip is the network's, not the page's own stalls ---------- */
+    await page.evaluate(() => {
+      window.__chat = Mantis.link.chat;
+      Mantis.link.chat = async (req) => { const r = await window.__chat(req); const end = performance.now() + 1500; while (performance.now() < end) { /* the page is busy */ } return r; };
+    });
+    turn = await ask(page, "set depth on");
+    await sleep(1200);
+    const stall = await page.evaluate((id) => { Mantis.link.chat = window.__chat; const tn = Mantis.agent.turns.find((x) => x.id === id); return { round: tn.round_ms, server: tn.timing && tn.timing.total_ms, speed: Mantis.agent.speed.round_ms }; }, turn.id);
+    check("the round trip is the browser's network timing: with the page held up 1.5 s after the answer arrived it still reads under 1 s",
+          stall.round < 1000 && stall.speed === stall.round, stall);
 
     /* ====================== errors, said plainly at the cursor ====================== */
     await page.evaluate(([u, k]) => Mantis.link._set(u, k), ["http://127.0.0.1:" + DEAD_PORT, token]);
@@ -898,9 +987,30 @@ async function main() {
     await npage.goto(PAGE);
     await npage.waitForFunction(() => window.Mantis && Mantis.chat, null, { timeout: 15000 });
     await npage.evaluate(() => Mantis.chat.open());
-    v = await npage.evaluate(() => { const m = document.querySelector("#mantisChat .mantis-mic"); return { hidden: m.hidden, width: m.getBoundingClientRect().width }; });
-    check("where the browser has no speech recognition the microphone button is not shown", v.hidden && v.width === 0, v);
+    v = await npage.evaluate(() => { const m = document.querySelector("#mantisChat .mantis-mic"); return { hidden: m.hidden, width: m.getBoundingClientRect().width, hint: document.querySelector("#mantisChat .mantis-hint").textContent }; });
+    check("where the browser has no speech recognition the microphone button is not shown, and a quiet line says voice needs a browser that has it",
+          v.hidden && v.width === 0 && /^Voice input needs a browser with speech recognition/.test(v.hint), v);
     await nctx.close();
+
+    /* a recognition service that never answers: listening must not stay on for ever */
+    const sctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await sctx.addInitScript(() => {
+      class SilentRecognition { start() { window.__silentStarted = true; } stop() { setTimeout(() => this.onend && this.onend(), 10); } abort() { setTimeout(() => this.onend && this.onend(), 10); } }
+      window.SpeechRecognition = SilentRecognition;
+      window.webkitSpeechRecognition = SilentRecognition;
+    });
+    const spage = await sctx.newPage();
+    spage.on("pageerror", (e) => pageErrors.push(e.message));
+    await spage.goto(PAGE);
+    await spage.waitForFunction(() => window.Mantis && Mantis.chat && Mantis.cursor.state().docked, null, { timeout: 15000 });
+    await spage.evaluate(() => Mantis.chat.open());
+    await spage.locator("#mantisChat .mantis-mic").click();
+    const hearing = await spage.evaluate(() => ({ pressed: document.querySelector("#mantisChat .mantis-mic").getAttribute("aria-pressed"), hint: document.querySelector("#mantisChat .mantis-hint").textContent }));
+    await sleep(8800);
+    const silent = await spage.evaluate(() => ({ pressed: document.querySelector("#mantisChat .mantis-mic").getAttribute("aria-pressed"), hint: document.querySelector("#mantisChat .mantis-hint").textContent, started: window.__silentStarted }));
+    check("a speech service that never answers: after 8 s of hearing nothing the microphone stops and says so, instead of 'Listening\u2026' for ever",
+          hearing.pressed === "true" && /Listening/.test(hearing.hint) && silent.started === true && silent.pressed === "false" && /^Heard nothing/.test(silent.hint), [hearing, silent]);
+    await sctx.close();
 
     /* ====================== reduced motion ====================== */
     const rctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
