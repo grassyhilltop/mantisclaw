@@ -94,6 +94,12 @@ mib = int(gpu.split(",")[1].split()[0]) if gpu else 0
 need = 22900 if MODEL in ("nemotron-3.5-bolt", "nemotron-3.5-bolt:latest") else 9000 if "e4b" in MODEL else 4500
 if VISION_MODEL != "none": need = max(need, 11000)
 
+ZSTD = threading.Event()
+def tools():       # in the background: zstd, which both Ollama's installer and the kernel cache need (one apt run, not two at once)
+    if sh("command -v zstd").returncode != 0:
+        sh("apt-get -o DPkg::Lock::Timeout=180 update -qq; apt-get -o DPkg::Lock::Timeout=180 install -y -qq zstd")
+    ZSTD.set()
+
 def tunnel():      # in the background: a Cloudflare quick tunnel to the port the server will listen on
     if not os.path.exists("/usr/local/bin/cloudflared"):
         sh("curl -fsSL -o /usr/local/bin/cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 && chmod +x /usr/local/bin/cloudflared")
@@ -118,14 +124,15 @@ def prebuilt():    # in the background: the ready-made kernel cache and detector
             open("/content/art/" + fname, "wb").write(data)
         if not os.path.isdir(os.path.expanduser("~/.nv/ComputeCache")):
             os.makedirs(os.path.expanduser("~/.nv"), exist_ok=True)
-            sh("command -v zstd > /dev/null || (apt-get update -qq > /dev/null 2>&1; apt-get install -y -qq zstd > /dev/null 2>&1); "
-               "zstd -dc /content/art/nv_computecache.tar.zst | tar -C ~/.nv -xf -")
+            ZSTD.wait(timeout=240)
+            if sh("zstd -dc /content/art/nv_computecache.tar.zst | tar -C ~/.nv -xf -").returncode != 0:
+                BG["art_note"] = "the kernel cache could not be unpacked; this VM will compile its own"; return
         BG["art"] = man
     except Exception as e:
         BG["art_note"] = f"not available ({{type(e).__name__}}); this VM will build its own"
 
 threads = [threading.Thread(target=tunnel, daemon=True)] + ([threading.Thread(target=prebuilt, daemon=True)] if PREBUILT and gpu else [])
-for th in threads: th.start()
+for th in threads + [threading.Thread(target=tools, daemon=True)]: th.start()
 print("PASS" if mib >= need else f"FAIL: these models need about {{need}} MiB of GPU memory and this runtime has {{mib}}. Runtime > Change runtime type > T4 GPU.")
 '''),
     md("## 2. MantisClaw and its guard"),
@@ -153,7 +160,8 @@ for _ in range(40):            # the prebuilt files say which Ollama version the
     if "man" in BG or "art_note" in BG or len(threads) < 2: break
     time.sleep(0.25)
 OLLAMA_VERSION = (BG.get("man") or {}).get("ollama", "")      # empty: the current release
-sh("command -v zstd > /dev/null || { apt-get update -qq > /dev/null 2>&1; apt-get install -y -qq zstd > /dev/null 2>&1; }")
+ZSTD.wait(timeout=240)
+assert sh("command -v zstd").returncode == 0, "zstd could not be installed (apt): run this cell again"
 if sh("command -v ollama").returncode != 0:
     subprocess.run("curl -fsSL https://ollama.com/install.sh | " + (f"OLLAMA_VERSION={OLLAMA_VERSION} " if OLLAMA_VERSION else "") + "sh > /content/ollama_install.log 2>&1", shell=True, check=True)
 if sh("curl -sf http://127.0.0.1:11434/api/version").returncode != 0:
