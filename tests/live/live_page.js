@@ -43,6 +43,8 @@ fs.mkdirSync(outDir, { recursive: true });
   const errors = [];
   page.on('pageerror', e => errors.push(String(e).split(token).join('[token]').slice(0, 300)));
   const shot = async name => { await page.screenshot({ path: path.join(outDir, name) }); };
+  // the camera picture is drawn on #view (the webcam) or #ytView; put it under the row of switches
+  const showCamera = () => page.evaluate(() => { const v = document.getElementById('view') || document.querySelector('video'); if (v) window.scrollBy(0, v.getBoundingClientRect().top - 330); });
   const run = { when: new Date().toISOString(), page: pageUrl.replace(/[#?].*$/, ''), browser: 'headless Chromium, no WebGPU (the page\'s own models run on WASM here)',
                 camera: camera ? path.basename(camera) : 'Chromium test pattern', turns: [], refusals: [] };
   const save = () => fs.writeFileSync(path.join(outDir, 'live_page_run.json'), JSON.stringify(scrub(run), null, 1));
@@ -97,12 +99,13 @@ fs.mkdirSync(outDir, { recursive: true });
   await page.waitForFunction(() => Mantis.remote.stats().received >= 40, null, { timeout: 120000 }).catch(() => {});
   run.gpu_detector = await page.evaluate(() => Mantis.remote.stats());
   console.log('GPU detector:', JSON.stringify(run.gpu_detector));
-  await page.evaluate(() => { const v = document.querySelector('video'); if (v) v.scrollIntoView({ block: 'center' }); });
+  await showCamera();
   await sleep(1500);
   await shot('live-4-gpu-detector.png');
   save();
 
   /* 4. a question for the vision model about the current frame */
+  await showCamera();
   const look = await ask('what do you see?');
   run.vision = look;
   console.log(`${look.wall_ms} ms | what do you see? -> ` + JSON.stringify(look.entries).slice(0, 400));
@@ -128,7 +131,8 @@ fs.mkdirSync(outDir, { recursive: true });
   /* 6. optionally stay connected so an outside agent can drive the page through the server's MCP endpoint */
   if (HOLD_S > 0) {
     console.log('holding the page open for', HOLD_S, 's');
-    await page.evaluate(() => { Mantis.remote.set(false); Mantis.agent.openLedger(false); window.scrollTo(0, 0); });
+    await page.evaluate(() => { Mantis.chat.close(); Mantis.agent.openLedger(false); });
+    await showCamera();
     const end = Date.now() + HOLD_S * 1000, stop = path.join(outDir, 'stop');
     let seen = await page.evaluate(() => Mantis.agent.ledger.length), k = 0;
     while (Date.now() < end && !fs.existsSync(stop)) {

@@ -405,7 +405,7 @@ def mcp_do(name, args):
         cid = SEQ[0]
         QUEUE.append({"id": cid, "kind": "do", **call, "client": MCP_CLIENT["name"]})
         QCOND.notify_all()
-        end = time.time() + 25
+        end = time.time() + 60                        # queued actions each take a cursor flight; a slow machine needs the time
         while cid not in RESULTS and time.time() < end:
             QCOND.wait(timeout=end - time.time())
         r = RESULTS.pop(cid, None)

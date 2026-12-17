@@ -67,7 +67,8 @@ NemoClaw sandbox in front of this server from a machine that runs Docker.
     code(f'''
 MODEL = "{A.model}"       # turns words into page actions. Bolt E2B: text only, 4 GB, the fastest on a T4.
 VISION_MODEL = "{A.vision_model}"  # answers questions about the camera picture (step 5). "none" to skip.
-DRAFT = 0                            # NVIDIA's DFlash drafter for Bolt E4B: off is faster on a T4 (48 against 28 tokens a second)
+DRAFT = "auto"                       # NVIDIA's DFlash drafter for Bolt E4B. auto: off on a T4, where it is slower (48 against 28
+                                     # tokens a second), on for newer GPUs, where it helps (L4: 70 against 61). Or 0 (off), -1 (on)
 DETECTOR = "yolo26n.pt"              # the detector for step 5 ("none" to skip it)
 PREBUILT = {not A.no_artifacts}                      # use the ready-made CUDA kernel cache and TensorRT engine when this VM matches
 CAP_MIN = {A.cap_min}                        # the VM releases itself this many minutes from now, whatever happens
@@ -90,6 +91,7 @@ if not os.path.exists("/content/.cap_armed"):
 print(f"time limit armed: this VM releases itself in {{CAP_MIN}} minutes")
 gpu = sh("nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader").stdout.strip()
 print("GPU:", gpu or "none")
+if DRAFT == "auto": DRAFT = 0 if "T4" in gpu else -1
 mib = int(gpu.split(",")[1].split()[0]) if gpu else 0
 need = 22900 if MODEL in ("nemotron-3.5-bolt", "nemotron-3.5-bolt:latest") else 9000 if "e4b" in MODEL else 4500
 if VISION_MODEL != "none": need = max(need, 11000)
@@ -242,7 +244,7 @@ print(f"Or paste on the page:  address {URL}   token {TOKEN}")
 ## 5. Add the vision model and the GPU detector (optional)
 
 Run this while you already use the agent. It downloads **Bolt E4B** for questions about the camera picture and makes
-a copy of it named `bolt-e4b-fast` with the drafter off and a 64k context (the size a NemoClaw sandbox agent needs),
+a copy of it named `bolt-e4b-fast` with a 64k context (the size a NemoClaw sandbox agent needs) and, on a T4, the drafter off,
 installs Ultralytics, and restarts the server (a second or two) with a YOLO detector. The detector answers on PyTorch
 within about a minute and moves itself to TensorRT FP16 in the background (about four times faster per frame): with
 the prebuilt engine that takes as long as installing TensorRT, a few minutes; without it, about five minutes more to
@@ -253,7 +255,8 @@ vision_tag = ""
 if VISION_MODEL != "none":
     t = time.time()
     subprocess.run(["ollama", "pull", VISION_MODEL], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    open("/content/Modelfile.vision", "w").write(f"FROM {VISION_MODEL}\nPARAMETER draft_num_predict {DRAFT}\nPARAMETER num_ctx 65536\n")
+    draft = f"PARAMETER draft_num_predict {DRAFT}\n" if DRAFT >= 0 else ""
+    open("/content/Modelfile.vision", "w").write(f"FROM {VISION_MODEL}\n{draft}PARAMETER num_ctx 65536\n")
     subprocess.run("ollama create bolt-e4b-fast -f /content/Modelfile.vision", shell=True, check=True, capture_output=True)
     vision_tag = "bolt-e4b-fast"
     done("download the vision model", t)

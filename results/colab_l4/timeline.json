@@ -1,0 +1,20 @@
+{
+ "time_to_agent_s": 244,
+ "model": "nemotron-3.5-bolt:e2b",
+ "steps_s": {
+  "clone": 0,
+  "guard": 4,
+  "ollama": 36,
+  "pull": 34,
+  "load": 161,
+  "server": 2,
+  "tunnel": 7
+ },
+ "machine": [
+  "NVIDIA L4, 23034 MiB, 580.82.07",
+  "12",
+  "Mem:           54229        1604       50007           2        3254       52624",
+  "overlay         236G   89M  236G   1% /",
+  "Python 3.13.18"
+ ]
+}

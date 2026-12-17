@@ -1,0 +1,185 @@
+{
+ "tag": "e2b",
+ "label": "llama.cpp b12110 e2b",
+ "options": {},
+ "num_ctx": 8192,
+ "capabilities": [
+  "completion",
+  "tools"
+ ],
+ "first_request": {
+  "wall_ms": 108,
+  "prompt_tokens": 12,
+  "prompt_ms": 62,
+  "out_tokens": 2,
+  "out_ms": 13,
+  "tokens_per_s": 148.2,
+  "load_ms": 0
+ },
+ "gpu_after_load": "NVIDIA L4, 1892 MiB, 23034 MiB",
+ "controller": {
+  "median_wall_ms": 207.5,
+  "median_prompt_tokens": 13.0,
+  "median_prompt_ms": 36.0,
+  "median_out_tokens": 15.0,
+  "median_tokens_per_s": 112.0,
+  "rows": [
+   {
+    "wall_ms": 165,
+    "prompt_tokens": 14,
+    "prompt_ms": 39,
+    "out_tokens": 13,
+    "out_ms": 114,
+    "tokens_per_s": 114.2,
+    "load_ms": 0
+   },
+   {
+    "wall_ms": 183,
+    "prompt_tokens": 17,
+    "prompt_ms": 38,
+    "out_tokens": 15,
+    "out_ms": 133,
+    "tokens_per_s": 112.8,
+    "load_ms": 0
+   },
+   {
+    "wall_ms": 245,
+    "prompt_tokens": 11,
+    "prompt_ms": 37,
+    "out_tokens": 15,
+    "out_ms": 196,
+    "tokens_per_s": 76.7,
+    "load_ms": 0
+   },
+   {
+    "wall_ms": 232,
+    "prompt_tokens": 13,
+    "prompt_ms": 35,
+    "out_tokens": 15,
+    "out_ms": 185,
+    "tokens_per_s": 81.0,
+    "load_ms": 0
+   },
+   {
+    "wall_ms": 251,
+    "prompt_tokens": 13,
+    "prompt_ms": 32,
+    "out_tokens": 23,
+    "out_ms": 207,
+    "tokens_per_s": 111.3,
+    "load_ms": 0
+   },
+   {
+    "wall_ms": 103,
+    "prompt_tokens": 12,
+    "prompt_ms": 32,
+    "out_tokens": 7,
+    "out_ms": 60,
+    "tokens_per_s": 117.6,
+    "load_ms": 0
+   }
+  ],
+  "picks": [
+   {
+    "say": "turn off the depth map",
+    "calls": [
+     [
+      "set_depth",
+      {
+       "on": false
+      }
+     ]
+    ],
+    "reply": ""
+   },
+   {
+    "say": "raise the confidence to 0.8",
+    "calls": [
+     [
+      "set_confidence",
+      {
+       "value": 0.8
+      }
+     ]
+    ],
+    "reply": ""
+   },
+   {
+    "say": "show hands",
+    "calls": [
+     [
+      "set_person_detection",
+      {
+       "on": true
+      }
+     ]
+    ],
+    "reply": ""
+   },
+   {
+    "say": "stop detecting objects please",
+    "calls": [
+     [
+      "set_person_detection",
+      {
+       "on": false
+      }
+     ]
+    ],
+    "reply": ""
+   },
+   {
+    "say": "pick up the cup",
+    "calls": [
+     [
+      "arm_command",
+      {
+       "command": "pick_up",
+       "target": "cup"
+      }
+     ]
+    ],
+    "reply": ""
+   },
+   {
+    "say": "open my email",
+    "calls": [],
+    "reply": "I cannot open your email."
+   }
+  ]
+ },
+ "generation": {
+  "median_tokens_per_s": 109.7,
+  "median_out_tokens": 206,
+  "rows": [
+   {
+    "wall_ms": 1905,
+    "prompt_tokens": 30,
+    "prompt_ms": 23,
+    "out_tokens": 206,
+    "out_ms": 1878,
+    "tokens_per_s": 109.7,
+    "load_ms": 0
+   },
+   {
+    "wall_ms": 1859,
+    "prompt_tokens": 30,
+    "prompt_ms": 24,
+    "out_tokens": 201,
+    "out_ms": 1829,
+    "tokens_per_s": 109.9,
+    "load_ms": 0
+   },
+   {
+    "wall_ms": 2062,
+    "prompt_tokens": 30,
+    "prompt_ms": 22,
+    "out_tokens": 223,
+    "out_ms": 2035,
+    "tokens_per_s": 109.6,
+    "load_ms": 0
+   }
+  ]
+ },
+ "gpu_after_tests": "NVIDIA L4, 1922 MiB, 23034 MiB"
+}

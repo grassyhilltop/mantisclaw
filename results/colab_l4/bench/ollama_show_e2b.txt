@@ -1,0 +1,35 @@
+  Model
+    architecture        gemma4             
+    parameters          4.6B               
+    context length      65536              
+    embedding length    1536               
+    quantization        Q4_K_M             
+    requires            0.40.22            
+    renderer            gemma4-nemotron    
+    parser              gemma4             
+    template source     renderer_parser    
+
+  Capabilities
+    completion     
+    tools          
+    thinking       
+        levels     false, true    
+        default    true           
+
+  Parameters
+    top_p             0.95                  
+    min_p             0                     
+    num_ctx           65536                 
+    repeat_penalty    1                     
+    stop              "<eos>"               
+    stop              "<turn|>"             
+    stop              "<|tool_response>"    
+    temperature       1                     
+    top_k             64                    
+
+  License
+    Apache License                                          
+    NOTICE — Google Gemma 4 E2B-it                          
+    OpenMDW License Agreement, version 1.1 (OpenMDW-1.1)    
+    NOTICE — NVIDIA Nemotron 3.5 Bolt E2B                   
+

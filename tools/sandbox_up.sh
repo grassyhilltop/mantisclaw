@@ -19,15 +19,22 @@ export PATH=$HOME/.local/bin:/root/.local/bin:$PATH XDG_RUNTIME_DIR=${XDG_RUNTIM
 quiet() { grep -v -E 'ExperimentalWarning|trace-warnings|CA_BUNDLE|SSL_CERT' | grep -v -F "$MANTIS_TOKEN" || true; }
 code=$(curl -s -m 30 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $MANTIS_TOKEN" "$ADDR/mantis/info" || true)
 [ "$code" = 200 ] || { echo "The server at $ADDR did not accept the token (HTTP $code). Is the notebook still running?"; exit 1; }
-if command -v nemoclaw > /dev/null && nemoclaw list < /dev/null 2> /dev/null | grep -q "^ *$SANDBOX\b"; then
+gateway_up() { timeout 60 openshell sandbox list < /dev/null > /dev/null 2>&1; }
+if command -v nemoclaw > /dev/null && nemoclaw list < /dev/null 2> /dev/null | grep -q "^ *$SANDBOX\b" && gateway_up; then
   echo "Pointing sandbox '$SANDBOX' at $ADDR ..."
   nemoclaw inference set --provider custom --model "$MODEL" --endpoint-url "$ADDR/v1" --credential-env COMPATIBLE_API_KEY --sandbox "$SANDBOX" < /dev/null 2>&1 | quiet | tail -2
-  nemoclaw "$SANDBOX" mcp remove mantis --force < /dev/null > /dev/null 2>&1 || true
-  openshell provider delete "mantis-mcp-$SANDBOX" > /dev/null 2>&1 || true      # v0.0.148 leaves this behind, and the next add then refuses
 else
+  if command -v nemoclaw > /dev/null && ! gateway_up; then
+    # After a restart the OpenShell gateway is not running (it is a user service; a container has no systemd to bring
+    # it back). Onboarding starts it again; the old sandbox cannot be reached, so it is recreated.
+    echo "The OpenShell gateway is not running: onboarding again, which starts it and recreates '$SANDBOX' ..."
+    export NEMOCLAW_RECREATE_SANDBOX=1 NEMOCLAW_RECREATE_WITHOUT_BACKUP=1
+  fi
   echo "Installing NemoClaw and creating sandbox '$SANDBOX' (Restricted tier) ..."
   ENDPOINT_URL="$ADDR/v1" MODEL="$MODEL" SANDBOX="$SANDBOX" TIER=restricted bash "$HERE/nemoclaw/setup_container.sh" "${LOGS:-/tmp/mantis-sandbox-logs}" | quiet | sed -n '1,8p'
 fi
+nemoclaw "$SANDBOX" mcp remove mantis --force < /dev/null > /dev/null 2>&1 || true
+openshell provider delete "mantis-mcp-$SANDBOX" > /dev/null 2>&1 || true   # v0.0.148 leaves this behind (also after destroy), and the next add then refuses
 deny=(); for a in "$@"; do deny+=(--deny-tool "$a"); done
 echo "Attaching the page's actions as MCP tools ..."
 nemoclaw "$SANDBOX" mcp add mantis --url "$ADDR/mcp" --env MANTIS_TOKEN "${deny[@]}" < /dev/null 2>&1 | quiet | tail -3

@@ -4,9 +4,11 @@
    Mantis.remote.set(on)      start or stop sending frames
    Mantis.remote.stats()      {fps, round_trip_ms, infer_ms, sent, model, backend, ...}
 
-   Off until a person switches it on in the agent panel ("Detect on the GPU server"). While on, one frame at a time
-   goes to the server as a JPEG about 640 pixels wide: the next is sent when the answer to the last has come back, and
-   none while the tab is hidden. The server's boxes are drawn on a canvas of this script's own, on top of the page's
+   Off until a person switches it on in the agent panel ("Detect on the GPU server"). While on, camera frames go to the
+   server as JPEGs about 640 pixels wide, up to IN_FLIGHT at once and at least MIN_GAP_MS apart, none while the tab is
+   hidden. Measured through a Cloudflare tunnel to a Colab T4, the round trip is about 170 ms and the GPU's share 9 ms,
+   so one frame at a time gives 5.6 frames a second and three in flight 15.8, at the same delay
+   (results/colab_t4/detect_tunnel.json). An answer that comes back after a newer frame's is counted but not drawn. The server's boxes are drawn on a canvas of this script's own, on top of the page's
    video: dashed, in one colour, labelled "GPU", so they can be told from the page's own boxes at a glance. The three
    numbers (frames a second, round trip, the server's inference time) show beside the page's own timings. While the
    server's detector is still loading (it answers 503) the tag says so and the frame is offered again every 2.5 s. */
@@ -15,7 +17,7 @@
   const Mantis = window.Mantis = window.Mantis || {};
   const $ = id => document.getElementById(id);
   const page = (read, fallback) => { try { const v = read(); return v === undefined ? fallback : v; } catch (e) { return fallback; } };
-  const SEND_W = 640, JPEG_Q = 0.72, MIN_GAP_MS = 40, KEEP = 30, STALE_MS = 1500, MAX_FAILS = 5;
+  const SEND_W = 640, JPEG_Q = 0.72, MIN_GAP_MS = 40, KEEP = 30, STALE_MS = 1500, MAX_FAILS = 5, IN_FLIGHT = 3;
   const COLOR = '#00E5FF', INK = '#04222A';
   // the 17 body joints of the pose models (nose, eyes, ears, shoulders, elbows, wrists, hips, knees, ankles)
   const BONES = [[5, 7], [7, 9], [6, 8], [8, 10], [5, 6], [5, 11], [6, 12], [11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [0, 1], [0, 2], [1, 3], [2, 4]];
@@ -46,15 +48,28 @@
     return new Promise(res => grab.toBlob(res, 'image/jpeg', JPEG_Q));
   }
   const sleep = ms => new Promise(r => setTimeout(r, ms));
-  async function loop(g) {
+  let nextAt = 0, shownAt = 0;
+  async function slot() {                                                // the lanes take turns, MIN_GAP_MS apart
+    const now = performance.now(), at = Math.max(now, nextAt);
+    nextAt = at + MIN_GAP_MS;
+    if (at > now) await sleep(at - now);
+  }
+  /* One lane: pack a frame, send it, draw the answer, again. IN_FLIGHT lanes run side by side; while the server's
+     detector is still loading only lane 0 asks, once every RETRY_MS. */
+  async function loop(g, lane) {
     while (on && g === gen) {
+      if (loading && lane > 0) { await sleep(250); continue; }
       const v = source(), link = Mantis.link;
       if (!link || !link.status.connected) { stop('The agent is not connected.'); return; }
       if (document.hidden || !v || !v.videoWidth || v.readyState < 2 || v.paused || v.ended) { if (last && performance.now() - last.at > STALE_MS) draw(); await sleep(250); continue; }
+      await slot();
+      if (!on || g !== gen) return;
+      if (loading && lane > 0) continue;                                 // the server began loading while this lane waited
       const t0 = performance.now();
       let blob = null;
       try { blob = await jpeg(v); } catch (e) { blob = null; }           // a frame the browser will not let the page read
       if (!on || g !== gen) return;                                      // switched off while the frame was being packed: it is not sent
+      if (loading && lane > 0) continue;                                 // ... or the server began loading meanwhile
       if (!blob) { await sleep(250); continue; }
       const t1 = performance.now();
       try {
@@ -68,14 +83,16 @@
         push(encodes, t1 - t0); push(trips, t2 - t1); push(infers, r.ms && r.ms.infer); push(servers, r.ms && r.ms.server);
         stamps.push(t2); if (stamps.length > KEEP) stamps.shift();
         model = r.model || ''; backend = r.backend || '';
-        last = { detections: Array.isArray(r.detections) ? r.detections.filter(d => d && Array.isArray(d.box) && d.box.length === 4) : [], at: t2 };
-        draw(); readout();
-        const wait = MIN_GAP_MS - (performance.now() - t0);
-        if (wait > 0) await sleep(wait);
+        if (t0 >= shownAt) {                                             // never draw an older frame over a newer one
+          shownAt = t0;
+          last = { detections: Array.isArray(r.detections) ? r.detections.filter(d => d && Array.isArray(d.box) && d.box.length === 4) : [], at: t2 };
+          draw();
+        }
+        readout();
       } catch (e) {
         if (!on || g !== gen) return;
         // the server answers 503 while its detector downloads or builds its engine: say so, and ask again in a few seconds
-        if (e && e.status === 503) { loading = true; fails = 0; note = LOADING; ui(); draw(); await sleep(RETRY_MS); continue; }
+        if (e && e.status === 503) { loading = true; fails = 0; note = LOADING; ui(); draw(); nextAt = performance.now() + RETRY_MS; await sleep(RETRY_MS); continue; }
         if (e && e.code === 'server') { stop(e.message); return; }      // no detector there, or it failed: said once, not retried
         if (e && (e.code === 'not_connected' || e.code === 'token')) { stop(e.message); return; }
         if (++fails >= MAX_FAILS) { stop('The GPU server stopped answering, so detection there is off.'); return; }
@@ -93,7 +110,8 @@
       if (!info.detector || info.detector.state === 'failed') { note = NO_DETECTOR; ui(); return false; }
       on = true; fails = 0; note = ''; sent = 0; got = 0; last = null; loading = false;
       for (const a of [trips, infers, servers, encodes, stamps]) a.length = 0;
-      const g = ++gen; layout(); loop(g);
+      const g = ++gen; nextAt = 0; shownAt = 0; layout();
+      for (let i = 0; i < IN_FLIGHT; i++) loop(g, i);
     } else { on = false; gen++; last = null; loading = false; clear(); }
     ui(); readout();
     if (Mantis.link && Mantis.link.refresh) Mantis.link.refresh();
@@ -191,7 +209,7 @@
     const info = link && link.status.connected ? link.status.info || {} : null, det = info && info.detector && info.detector.state !== 'failed';
     box.checked = on; box.disabled = !det && !on;
     msg.classList.toggle('err', !!note && !on);
-    msg.textContent = note || (!info ? '' : !det ? NO_DETECTOR : on ? 'Camera frames are going to your server, one at a time, about 640 pixels wide. Its boxes are the dashed ones.'
+    msg.textContent = note || (!info ? '' : !det ? NO_DETECTOR : on ? 'Camera frames are going to your server, up to ' + IN_FLIGHT + ' at once, about 640 pixels wide. Its boxes are the dashed ones.'
       : 'Sends camera frames to your server and draws its boxes over the video, to compare with this tab.');
   }
   function readout() {

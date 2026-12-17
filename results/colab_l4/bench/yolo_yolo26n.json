@@ -1,0 +1,37 @@
+{
+ "model": "yolo26n.pt",
+ "ultralytics": "8.4.244",
+ "torch": "2.14.1+cu130",
+ "gpu": "NVIDIA L4",
+ "image": [
+  853,
+  640,
+  3
+ ],
+ "frames": 200,
+ "backends": {
+  "pytorch-fp32": {
+   "median_ms": 13.07,
+   "p90_ms": 13.95,
+   "inference_ms": 9.93,
+   "fps": 76.5,
+   "detections": 5
+  },
+  "pytorch-fp16": {
+   "median_ms": 14.32,
+   "p90_ms": 15.4,
+   "inference_ms": 10.89,
+   "fps": 69.8,
+   "detections": 5
+  },
+  "tensorrt-fp16": {
+   "median_ms": 4.0,
+   "p90_ms": 4.09,
+   "inference_ms": 0.74,
+   "fps": 249.8,
+   "detections": 5
+  }
+ },
+ "tensorrt_build_s": 224.2,
+ "tensorrt": "11.5.0.63"
+}

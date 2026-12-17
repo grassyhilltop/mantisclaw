@@ -532,7 +532,8 @@ async function main() {
   }, box);
   let g = await geo([0.3, 0.2, 0.7, 0.8]);
   check('remote: the server answers frame after frame', flowing && !!g && g.stats.sent >= 6, g && g.stats);
-  check('remote: one request in flight at a time', detectMax === 1, detectMax);
+  // the stand-in answers in milliseconds, so frames rarely overlap here; through a real tunnel three are usually in flight
+  check('remote: never more than three frames in flight at once', detectMax >= 1 && detectMax <= 3, detectMax);
   check('remote: its canvas lies exactly on the picture of the page\'s video', !!g && g.inStage && g.layer.every((v, i) => near(v, g.picture[i], 1.5)), g && [g.layer, g.picture]);
   check('remote: the server\'s box (0.3-0.7 across, 0.2-0.8 down) is drawn where it belongs', !!g && !!g.x && !!g.y && near(g.x[0], 0.3, 0.02) && near(g.x[1], 0.7, 0.02) && near(g.y[0], 0.2, 0.025) && near(g.y[1], 0.8, 0.025), g && [g.x, g.y]);
   check('remote: a clear "GPU server" tag on the video, with its numbers', !!g && g.tagShown && /^GPU server · [\d.]+ fps · \d+ ms round trip$/.test(g.tag), g && g.tag);
@@ -572,7 +573,9 @@ async function main() {
   const sawLoading = await until(() => Mantis.remote.stats().loading === true, null, 15000);
   await sleep(7000);
   s = await ev(() => ({ st: Mantis.remote.stats(), tag: ($('mantisRemoteTag') || {}).textContent, on: Mantis.remote.stats().on }));
-  const gaps = loadingAt.slice(1).map((t, i) => t - loadingAt[i]);
+  // frames already on their way when the detector began loading (up to three) are answered 503 together; the probes after them are what is checked
+  const probes = loadingAt.filter(t => t - loadingAt[0] > 600 || t === loadingAt[0]);
+  const gaps = probes.slice(1).map((t, i) => t - probes[i]);
   check('remote: "detector still loading" (503) is shown, and detection stays on', sawLoading && s.on && s.st.loading === true && /still loading/.test(s.st.note) && /still loading/.test(s.tag), s);
   check('remote: it asks again every few seconds while the detector loads (' + gaps.map(x => (x / 1000).toFixed(1) + ' s').join(', ') + ')', loadingSeen >= 2 && gaps.length >= 1 && gaps.every(x => x >= 2000 && x <= 6000), [loadingSeen, gaps]);
   mode = 'pass';

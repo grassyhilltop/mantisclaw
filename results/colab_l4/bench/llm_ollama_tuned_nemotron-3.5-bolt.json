@@ -1,0 +1,227 @@
+{
+ "tag": "nemotron-3.5-bolt",
+ "label": "ollama tuned",
+ "options": {},
+ "num_ctx": 8192,
+ "capabilities": [
+  "completion",
+  "vision",
+  "tools",
+  "thinking"
+ ],
+ "first_request": {
+  "wall_ms": 25638,
+  "prompt_tokens": 19,
+  "prompt_ms": 653,
+  "out_tokens": 2,
+  "out_ms": 172,
+  "tokens_per_s": 11.7,
+  "load_ms": 24806
+ },
+ "gpu_after_load": "NVIDIA L4, 22362 MiB, 23034 MiB",
+ "controller": {
+  "median_wall_ms": 1473.0,
+  "median_prompt_tokens": 728.0,
+  "median_prompt_ms": 1088.0,
+  "median_out_tokens": 27.5,
+  "median_tokens_per_s": 82.8,
+  "rows": [
+   {
+    "wall_ms": 1424,
+    "prompt_tokens": 729,
+    "prompt_ms": 1130,
+    "out_tokens": 25,
+    "out_ms": 276,
+    "tokens_per_s": 90.6,
+    "load_ms": 1
+   },
+   {
+    "wall_ms": 1501,
+    "prompt_tokens": 732,
+    "prompt_ms": 1149,
+    "out_tokens": 28,
+    "out_ms": 331,
+    "tokens_per_s": 84.5,
+    "load_ms": 1
+   },
+   {
+    "wall_ms": 1437,
+    "prompt_tokens": 726,
+    "prompt_ms": 1088,
+    "out_tokens": 27,
+    "out_ms": 332,
+    "tokens_per_s": 81.2,
+    "load_ms": 1
+   },
+   {
+    "wall_ms": 1445,
+    "prompt_tokens": 728,
+    "prompt_ms": 1086,
+    "out_tokens": 27,
+    "out_ms": 341,
+    "tokens_per_s": 79.1,
+    "load_ms": 1
+   },
+   {
+    "wall_ms": 1522,
+    "prompt_tokens": 728,
+    "prompt_ms": 1088,
+    "out_tokens": 36,
+    "out_ms": 417,
+    "tokens_per_s": 86.4,
+    "load_ms": 1
+   },
+   {
+    "wall_ms": 1925,
+    "prompt_tokens": 727,
+    "prompt_ms": 1088,
+    "out_tokens": 42,
+    "out_ms": 809,
+    "tokens_per_s": 51.9,
+    "load_ms": 1
+   }
+  ],
+  "picks": [
+   {
+    "say": "turn off the depth map",
+    "calls": [
+     [
+      "set_depth",
+      {
+       "on": false
+      }
+     ]
+    ],
+    "reply": "\n"
+   },
+   {
+    "say": "raise the confidence to 0.8",
+    "calls": [
+     [
+      "set_confidence",
+      {
+       "value": 0.8
+      }
+     ]
+    ],
+    "reply": "\n"
+   },
+   {
+    "say": "show hands",
+    "calls": [
+     [
+      "set_person_detection",
+      {
+       "on": true
+      }
+     ]
+    ],
+    "reply": "\n"
+   },
+   {
+    "say": "stop detecting objects please",
+    "calls": [
+     [
+      "set_person_detection",
+      {
+       "on": false
+      }
+     ]
+    ],
+    "reply": "\n"
+   },
+   {
+    "say": "pick up the cup",
+    "calls": [
+     [
+      "arm_command",
+      {
+       "command": "pick_up",
+       "target": "cup"
+      }
+     ]
+    ],
+    "reply": "\n"
+   },
+   {
+    "say": "open my email",
+    "calls": [],
+    "reply": "I don't have a tool to open your email. I can only control the camera perception"
+   }
+  ]
+ },
+ "generation": {
+  "median_tokens_per_s": 33.4,
+  "median_out_tokens": 137,
+  "rows": [
+   {
+    "wall_ms": 4520,
+    "prompt_tokens": 38,
+    "prompt_ms": 329,
+    "out_tokens": 137,
+    "out_ms": 4107,
+    "tokens_per_s": 33.4,
+    "load_ms": 1
+   },
+   {
+    "wall_ms": 6218,
+    "prompt_tokens": 38,
+    "prompt_ms": 331,
+    "out_tokens": 222,
+    "out_ms": 5803,
+    "tokens_per_s": 38.3,
+    "load_ms": 1
+   },
+   {
+    "wall_ms": 4004,
+    "prompt_tokens": 38,
+    "prompt_ms": 332,
+    "out_tokens": 119,
+    "out_ms": 3585,
+    "tokens_per_s": 33.2,
+    "load_ms": 1
+   }
+  ]
+ },
+ "vision": {
+  "median_wall_ms": 8306,
+  "median_prompt_tokens": 292,
+  "median_prompt_ms": 8201,
+  "median_tokens_per_s": 48.6,
+  "answers": [
+   "There are 3 coloured rectangles in the picture. The colours are red, blue, and yellow.",
+   "red",
+   "The image displays three colored rectangles\u2014a red one on the left, a blue one in the upper right, and a yellow one in the lower right\u2014arranged on a gray backgro"
+  ],
+  "rows": [
+   {
+    "wall_ms": 6887,
+    "prompt_tokens": 297,
+    "prompt_ms": 6436,
+    "out_tokens": 21,
+    "out_ms": 432,
+    "tokens_per_s": 48.6,
+    "load_ms": 1
+   },
+   {
+    "wall_ms": 8306,
+    "prompt_tokens": 291,
+    "prompt_ms": 8201,
+    "out_tokens": 2,
+    "out_ms": 86,
+    "tokens_per_s": 23.2,
+    "load_ms": 1
+   },
+   {
+    "wall_ms": 9154,
+    "prompt_tokens": 292,
+    "prompt_ms": 8570,
+    "out_tokens": 38,
+    "out_ms": 564,
+    "tokens_per_s": 67.3,
+    "load_ms": 1
+   }
+  ]
+ },
+ "gpu_after_tests": "NVIDIA L4, 22432 MiB, 23034 MiB"
+}
