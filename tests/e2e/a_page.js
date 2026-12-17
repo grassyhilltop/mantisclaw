@@ -79,6 +79,13 @@ async function main() {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 2, permissions: ['camera'] });
   const page = await ctx.newPage();
   page.setDefaultTimeout(30000);
+  // every request for a camera, counted in the page itself (the webcam must never start by itself)
+  await page.addInitScript(() => {
+    const md = navigator.mediaDevices; window.__gum = [];
+    if (!md || !md.getUserMedia) return;
+    const orig = md.getUserMedia.bind(md);
+    md.getUserMedia = c => { window.__gum.push(JSON.stringify(c || {}).slice(0, 120)); return orig(c); };
+  });
 
   /* ---- everything the page asks for, and says ---- */
   const bad = [], pageErrors = [], navs = [], popups = [], tokenLeaks = [], serverReqs = [];
@@ -187,22 +194,36 @@ async function main() {
   check('card: "Start a Colab GPU" is a button like the other two (none outweighs the others)', !!s && !!s.colab && s.colab[0] === 'BUTTON' && s.colab[1] === 'Start a Colab GPU' &&
     (await ev(() => ['mantisIntroColab', 'mantisIntroLocal', 'mantisIntroPractice'].map(id => getComputedStyle(document.getElementById(id)).backgroundColor)).then(c => c.every(x => x === c[0]))), s && s.colab);
   check('card: links to the repository and to the original Fast Eyes page', !!s && s.links.includes('https://github.com/grassyhilltop/mantisclaw') && s.links.includes('https://grassyhilltop.github.io/fast-eyes/'), s && s.links);
-  check('card: the Fast Eyes content below is still there', !!s && s.h1 === 'Fast Eyes' && s.fastEyes);
+  check('card: the Fast Eyes content below is still there, under the heading "Fast Eyes with MantisClaw"', !!s && s.h1 === 'Fast Eyes with MantisClaw' && s.fastEyes, s && s.h1);
+  s = await ev(() => {
+    const h = document.querySelector('#intro header'), b = h && h.querySelector('h1 + p.byline'), f = document.querySelector('#mantisIntro .mi-foot');
+    return { title: document.title, byline: b ? b.textContent : null, foot: f ? f.textContent.replace(/\s+/g, ' ') : '',
+      intro: h ? [...h.querySelectorAll('p:not(.byline)')].map(p => p.textContent.replace(/\s+/g, ' ')).join(' ') : '' };
+  });
+  check('the title is "Fast Eyes with MantisClaw"', s.title === 'Fast Eyes with MantisClaw', s.title);
+  check('the byline under the heading, as on Fast Eyes: "Joel Sadler · University of Virginia"', s.byline === 'Joel Sadler · University of Virginia', s.byline);
+  check('intro: what Fast Eyes is (WebGPU in this tab, the SO-101 arm, PodBay), and that this copy is wired to MantisClaw (Nemotron 3.5 Bolt on an NVIDIA GPU, the guard, OpenClaw in NemoClaw / OpenShell), with an NVIDIA figure beside the laptop one',
+    [/educational library/, /WebGPU/, /SO-101/, /PodBay/, /wired to MantisClaw/, /NVIDIA Nemotron 3\.5 Bolt/, /Colab T4/, /guard/, /OpenClaw/, /NemoClaw/, /OpenShell/, /8\.6 ms in Chrome on an Apple M5 Max/, /6\.9 ms .*T4/]
+      .every(re => re.test(s.intro)), s.intro.slice(0, 400));
+  check('card footer: the controls below are Fast Eyes\', and the webcam starts only when asked', /The controls and models below are Fast Eyes’/.test(s.foot) && /webcam starts only when you ask/.test(s.foot) && !/as it is/.test(s.foot), s.foot);
   await ev(() => window.scrollTo(0, 0));
   await shot('a-intro.png', { clip: { x: 0, y: 0, width: 1440, height: 556 } });   // the card, the heading and the first lines; not the recording under them
   await page.click('#mantisIntroColab');
   s = await ev(() => { const p = document.getElementById('mantisLinkPanel'), t = document.getElementById('mantisLinkTabColab'), a = document.getElementById('mantisLinkColab');
-    return { open: !!p && !p.hidden, colab: !!t && t.getAttribute('aria-selected') === 'true', text: p ? p.textContent : '', href: a && a.getAttribute('href'), target: a && a.target, rel: a && a.rel }; });
+    return { open: !!p && !p.hidden, colab: !!t && t.getAttribute('aria-selected') === 'true', text: p ? p.textContent : '', href: a && a.getAttribute('href'), target: a && a.target, rel: a && a.rel,
+      step: (document.getElementById('mantisLinkColabLink') || {}).textContent || '' }; });
   check('card: "Start a Colab GPU" opens the panel on the Colab tab: what to do in Colab (a paid runtime, Run all, about two minutes, step 4 prints the link back, keep the tab open) and a button that opens the notebook in a new tab',
-    s.open && s.colab && /paid runtime/.test(s.text) && /Runtime > Run all/.test(s.text) && /About two minutes later, step 4 prints a link back to this page/.test(s.text) && /keeps running below it/.test(s.text) &&
-    !/last cell/.test(s.text) && s.href === NOTEBOOK && s.target === '_blank' && /noopener/.test(s.rel), s);
+    s.open && s.colab && /paid runtime/.test(s.text) && /Runtime > Run all/.test(s.text) && /About two minutes later, step 4 prints a link back to this page/.test(s.text) && /READY/.test(s.text) && /keeps running below it/.test(s.text) &&
+    /Keep the notebook’s tab open/.test(s.text) && !/last cell/.test(s.text) && s.href === NOTEBOOK && s.target === '_blank' && /noopener/.test(s.rel), s);
+  check('panel: a Colab GPU, the link from step 4 is enough: click it, click Connect, "That is all", nothing to copy or paste',
+    /click it: this page opens and asks to connect to your server\. Click Connect\. That is all: the link carries the address and the token, so there is nothing to copy or paste\./.test(s.step), s.step);
   await ev(() => Mantis.link.close());
   await page.click('#mantisIntroLocal');
   s = await ev(() => { const p = document.getElementById('mantisLinkPanel'), t = document.getElementById('mantisLinkTabLocal');
     return { open: !!p && !p.hidden, local: !!t && t.getAttribute('aria-selected') === 'true', text: p ? p.textContent : '', url: (document.getElementById('mantisLinkUrl') || {}).value,
       tabs: [...p.querySelectorAll('[role=tab]')].map(b => b.textContent), codes: [...p.querySelectorAll('code')].map(c => c.textContent) }; });
   check('card: "Use this computer" opens the connect panel on that tab', s.open && s.local && s.url === 'http://127.0.0.1:8765', [s.open, s.local, s.url]);
-  check('panel: two ways, "This computer" and "A Colab GPU"', s.tabs.join('|') === 'This computer|A Colab GPU', s.tabs);
+  check('panel: two ways, "A Colab GPU" first, then "This computer"', s.tabs.join('|') === 'A Colab GPU|This computer', s.tabs);
   check('panel: this computer, the exact commands', s.codes.some(c => c === 'ollama pull nemotron-3.5-bolt:e2b') && s.codes.some(c => /git clone https:\/\/github\.com\/grassyhilltop\/mantisclaw\ncd mantisclaw/.test(c)) &&
     s.codes.some(c => /secrets\.token_urlsafe\(24\)/.test(c) && /python3 server\/mantis_server\.py --token-file mantis_token/.test(c)), s.codes);
   check('panel: this computer, what a newcomer needs beside the commands (a terminal, about 4 GB, how to show the token, Windows) and the token written by Python itself (no shell redirect, which PowerShell would write as UTF-16)',
@@ -211,9 +232,12 @@ async function main() {
     (await ev(() => { const a = [...document.querySelectorAll('#mantisLinkPanel a')].find(x => x.textContent === 'ollama.com'); return !!a && a.href === 'https://ollama.com/' && a.target === '_blank' && /noopener/.test(a.rel); })), s.text.slice(0, 400));
   if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.locator('#mantisLinkPanel').screenshot({ path: path.join(SHOTS, 'a-connect-panel.png'), type: 'png' }); }
   await page.click('#mantisLinkTabColab');
-  s = await ev(() => { const a = document.getElementById('mantisLinkColab'); return { href: a && a.getAttribute('href'), target: a && a.target, rel: a && a.rel, fields: !!document.getElementById('mantisLinkUrl') && !!document.getElementById('mantisLinkToken'),
-    type: (document.getElementById('mantisLinkToken') || {}).type }; });
-  check('panel: a Colab GPU, a button that opens the notebook in a new tab, and fields to paste into', s.href === NOTEBOOK && s.target === '_blank' && /noopener/.test(s.rel) && s.fields && s.type === 'password', s);
+  s = await ev(() => { const a = document.getElementById('mantisLinkColab'), alt = document.getElementById('mantisLinkAlt'), u = document.getElementById('mantisLinkUrl'), k = document.getElementById('mantisLinkToken');
+    return { href: a && a.getAttribute('href'), target: a && a.target, rel: a && a.rel, fields: !!alt && !!u && !!k && alt.contains(u) && alt.contains(k),
+      type: (k || {}).type, alt: alt ? alt.querySelector('p').textContent : '', main: (document.getElementById('mantisLinkConnect') || {}).className }; });
+  check('panel: a Colab GPU, a button that opens the notebook in a new tab, and the fields only as a marked fallback (optional, only if the link will not open in this browser; a plain Connect button)',
+    s.href === NOTEBOOK && s.target === '_blank' && /noopener/.test(s.rel) && s.fields && s.type === 'password' &&
+    /^Optional: only if the link will not open in this browser .*paste the address and the token that step 4 prints under the link/.test(s.alt) && s.main === '', s);
   await ev(() => Mantis.link.close());
   // "Try it without a model"
   const hasPractice = await ev(() => !!(Mantis.agent && typeof Mantis.agent.practice === 'function'));
@@ -236,6 +260,28 @@ async function main() {
   s = await ev(() => ({ path: location.pathname, hash: location.hash, top: Math.round(document.getElementById('ytSec').getBoundingClientRect().top), same: window.__sameDocument === true }));
   check('in-page link "Try it": scrolls to the section, on this page (not loaded again, not sent to Fast Eyes)', scrolled && s.path === new URL(pageUrl).pathname && s.hash === '#ytSec' && s.same, s);
   check('nothing has navigated to /fast-eyes/', navs.every(u => new URL(u).pathname === new URL(pageUrl).pathname), navs);
+
+  /* =============== 2b. the webcam never starts by itself =============== */
+  // This browser already allows the camera (the context grants it): the case in which the page used to start head
+  // tracking as soon as the magic window scrolled into view.
+  console.log('--- the webcam never starts by itself');
+  s = await ev(() => window.__gum.slice());
+  check('no camera was asked for before anything was started', s.length === 0, s);
+  for (const [n, where] of [['1', 'section 1, Fig. 2c'], ['3', 'section 3, Fig. 5a']]) {
+    await ev(id => document.getElementById(id).scrollIntoView({ block: 'center' }), 'mwStage' + n);
+    await sleep(3000);
+    s = await ev(k => {
+      const b = document.getElementById('mwGo' + k), m = document.getElementById('mwMsg' + k), st = document.getElementById('mwStage' + k);
+      if (!b) return { button: false, gum: window.__gum.slice() };
+      const r = b.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2), bg = getComputedStyle(b).backgroundColor.match(/\d+/g).map(Number);
+      return { button: true, gum: window.__gum.slice(), text: b.textContent.trim(), shown: !m.hidden && r.top >= 0 && r.bottom <= innerHeight, size: [Math.round(r.width), Math.round(r.height)],
+        hit: !!hit && b.contains(hit), inStage: st.contains(b), bg: bg.join(','), red: bg[0] >= 120 && bg[1] <= 80 && bg[2] <= 80 };
+    }, n);
+    check('magic window (' + where + '): scrolled into view, it does not ask for the camera', s.gum.length === 0, s.gum);
+    check('magic window (' + where + '): a big red "Start my webcam" button shows in the window, and a click lands on it (a click anywhere in the window starts it too)',
+      s.button && s.text === 'Start my webcam' && s.shown && s.hit && s.inStage && s.red && s.size[0] >= 200 && s.size[1] >= 44, s);
+  }
+  await ev(() => document.getElementById('ytSec').scrollIntoView());
 
   /* =============== 3. the manifest and the state =============== */
   console.log('--- the manifest and the state');
@@ -278,6 +324,10 @@ async function main() {
   }
 
   await act('start_camera: the webcam opens in the live view', 'start_camera', {}, (p, r) => p.ytMode === 'cam' && p.ytStream && r.target, { show: p => [p.ytMode, p.ytStream, p.active, p.ytStatus] });
+  // asked for, the webcam now also starts the magic windows' head tracking without a click (its request asks for 60 frames a second)
+  await until(() => window.__gum.some(c => c.includes('"frameRate":{"ideal":60}')), null, 10000);
+  s = await ev(() => window.__gum.slice());
+  check('magic window: once the webcam was started on request, head tracking starts by itself (no click)', s.length >= 2 && s.some(c => c.includes('"frameRate":{"ideal":60}')), s);
   s = await ev(() => Mantis.actions.state());
   check('state, right after the start: the webcam, and either running or still loading', s.source === 'webcam' && s.view === 'live' && (s.running === true || s.loading === true) && s.paused === false, s);
   const camRuns = await until(() => running && active === 'yt' && yt.running && !!lastFrame && MODELS[modelKey].kind === 'pf', null, 300000);

@@ -188,6 +188,17 @@ async function main() {
     bx = await page.evaluate(BOXES);
     check("real page: Connect in the input opens the page's connect panel, and the input steps out of its way",
           !!bx.panel && bx.panel.h > 100 && bx.chat === null, bx);
+    st = await page.evaluate(() => {
+      const p = document.getElementById("mantisLinkPanel"), alt = document.getElementById("mantisLinkAlt"), u = document.getElementById("mantisLinkUrl");
+      return { tabs: [...p.querySelectorAll("[role=tab]")].map((b) => b.textContent + (b.getAttribute("aria-selected") === "true" ? "*" : "")),
+               step: (document.getElementById("mantisLinkColabLink") || {}).textContent || "", alt: alt ? alt.textContent : "",
+               fieldsAfter: !!alt && !!u && alt.contains(u) && !!(document.getElementById("mantisLinkColabLink").compareDocumentPosition(alt) & Node.DOCUMENT_POSITION_FOLLOWING) };
+    });
+    check("real page: the connect panel, opened with no earlier choice, shows 'A Colab GPU' first and selected, then 'This computer'",
+          st.tabs.join("|") === "A Colab GPU*|This computer", st.tabs);
+    check("real page: the Colab tab says the link from the notebook is enough (click it, click Connect, 'That is all', nothing to copy or paste), and the address and token fields come after it, marked as only needed if the link will not open in this browser",
+          /click it: this page opens and asks to connect to your server\. Click Connect\. That is all: .*nothing to copy or paste/.test(st.step) &&
+          /^Optional: only if the link will not open in this browser/.test(st.alt) && /paste the address and the token that step 4 prints under the link/.test(st.alt) && st.fieldsAfter, st);
     await page.keyboard.press("Escape");
     await page.evaluate(() => { if (Mantis.link.close) Mantis.link.close(); });
 

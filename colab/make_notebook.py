@@ -42,7 +42,7 @@ Colab's FAQ does not allow free runtimes to be used mainly through another web U
 | 1 | settings, a hard time limit on the VM, GPU check; the tunnel and two prebuilt files start downloading in the background |
 | 2 | fetch MantisClaw and build its guard (a small C++ program that checks every action the model proposes) |
 | 3 | install Ollama and download **NVIDIA Nemotron 3.5 Bolt E2B**, the fast model that turns your words into page actions |
-| 4 | start the MantisClaw server behind a private-by-token tunnel; **the link to click appears here** |
+| 4 | start the MantisClaw server behind a private-by-token tunnel; **the link to click appears here; open it once it says READY** |
 | 5 | while you already use the agent: add the vision model (**Bolt E4B**, for "what do you see?") and the GPU detector (YOLO26 on TensorRT) |
 | 6 | a self-test, then keep serving; the VM releases itself when idle |
 
@@ -241,22 +241,28 @@ def via_tunnel(path):
 a, b = status("http://127.0.0.1:8765/mantis/info"), status("http://127.0.0.1:8765/mantis/info", TOKEN)
 print(f"on this VM: without the token HTTP {a}   with the token HTTP {b}")
 assert (a, b) == (401, 200), "FAIL: the server must refuse a request without the token and answer one with it; no link is printed"
-for _ in range(30):
+done("start the server", t)
+print("PASS")
+print(f"\nYour link to the MantisClaw page (it holds the token: treat it like a password):\n\n  https://grassyhilltop.github.io/mantisclaw/#u={URL}&k={TOKEN}\n")
+print(f"Or paste on the page:  address {URL}   token {TOKEN}\n")
+# Cloudflare has to publish a new tunnel address before anyone can reach it: usually seconds, but on 17 Dec 2026 it
+# took about four minutes. The tunnel was started at the first cell; wait here until it answers, then say READY.
+print("Waiting until the tunnel answers (Cloudflare can take a few minutes to publish a new address) ...", flush=True)
+t, h, said = time.time(), 0, 0
+while time.time() - t < 480:
     h = via_tunnel("/health")
     if h == 200: break
-    time.sleep(2)
-p = via_tunnel("/mantis/info")
-done("start the server and the tunnel", t)
-print(f"through the tunnel: /health HTTP {h}   /mantis/info without the token HTTP {p}")
-if (h, p) == (200, 401): print("PASS")
-else: print("WARNING: this VM cannot reach its own tunnel yet (a new address takes a moment to spread). The link below "
-            "usually works anyway; if the page cannot connect, wait a minute and run this cell again (same link).")
+    if time.time() - said >= 30: print(f"  {time.time() - T0:.0f} s from the first cell: not reachable yet", flush=True); said = time.time()
+    time.sleep(5)
+p = via_tunnel("/mantis/info") if h == 200 else 0
+done("the tunnel answers", t)
 TOTAL = time.time() - T0
+if (h, p) == (200, 401): print(f"\nREADY: the link above works now. Open it and click Connect.")
+else: print("\nWARNING: the tunnel still does not answer from this VM after 8 minutes. Try the link anyway; if the page "
+            "cannot connect, run this cell again (it keeps the same link).")
 print(f"\n=== Time to agent: {TOTAL:.0f} s from the first cell ===")
 for k, v in STEPS.items(): print(f"  {v:7.1f} s  {k}")
 json.dump({"time_to_agent_s": round(TOTAL), "steps_s": STEPS, "gpu": gpu, "model": MODEL, "prebuilt": bool(BG.get("art"))}, open("/content/mantis_timeline.json", "w"), indent=1)
-print(f"\nOpen this link to connect the MantisClaw page to this GPU:\n\n  https://grassyhilltop.github.io/mantisclaw/#u={URL}&k={TOKEN}\n")
-print(f"Or paste on the page:  address {URL}   token {TOKEN}")
 '''),
     md("""
 ## 5. Add the vision model and the GPU detector (optional)

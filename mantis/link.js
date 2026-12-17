@@ -8,7 +8,8 @@
    Mantis.link.detect(jpegBlob, conf)    -> Promise<{detections, ms, model, backend}>
    Mantis.link.look(image_b64, question) -> Promise<{answer, ms, model}>
    Mantis.link.on("change", fn)
-   Mantis.link.open(tab) / .close()      the panel (also opened by the chip at the top right); tab: "local" or "colab"
+   Mantis.link.open(tab) / .close()      the panel (also opened by the chip at the top right); tab: "colab" (first, and the
+                                         default) or "local"
 
    The token is kept in sessionStorage only: it goes when the tab closes. A link from the Colab notebook carries the
    address and token after the "#", which browsers never send to a web server; the page reads them, takes them out of
@@ -37,7 +38,7 @@
 
   const TOKEN_GONE = 'The server no longer accepts the token. It may have restarted with a new one.';
   let st = { mode: 'none', url: '', connected: false, info: null };
-  let token = '', lastError = '', notice = '', pending = null, busy = false, gone = false, misses = 0, tab = 'local';
+  let token = '', lastError = '', notice = '', pending = null, busy = false, gone = false, misses = 0, tab = 'colab';   // a Colab GPU is the usual way, so its tab comes first
   const listeners = { change: new Set() };
   function emit() {
     paint();
@@ -340,6 +341,8 @@
 .mantis-link-info dd { margin: 0; font: 12.5px var(--f-mono, ui-monospace, monospace); overflow-wrap: anywhere; }
 .mantis-link-ask { border: 1px solid var(--warn, #b45309); border-radius: 8px; padding: 10px; display: grid; gap: 8px; }
 .mantis-link-ask b { overflow-wrap: anywhere; }
+.mantis-link-alt { border-top: 1px dashed var(--line, #e5e2db); padding-top: 10px; display: grid; gap: 8px; }
+.mantis-link-alt p b { color: var(--ink, #1a1a1a); }
 /* a narrow window: the chip moves to the bottom edge, and the panel rests above the ledger's button and the resting
    cursor that share that edge (as the agent's input does), so its last row (Disconnect, a message) can always be reached */
 @media (max-width: 640px) { .mantis-link-chip { top: auto; bottom: 10px; }
@@ -384,7 +387,7 @@
   }
   function close() { if (!panel) return; panel.hidden = true; chip.setAttribute('aria-expanded', 'false'); }
   const say = () => h('div', { class: 'mantis-link-msg' + (lastError ? ' err' : ''), role: 'status', id: 'mantisLinkMsg', text: busy ? 'Connecting…' : lastError || notice });
-  function form(defUrl) {
+  function form(defUrl, quiet) {                       // quiet: a plain Connect button, for a fallback that is not the main way
     // what was typed stays through a repaint of the same tab; else the address last tried here, else the usual one
     const typed = field.tab === tab && field.url ? { url: field.url.value, token: field.token.value } : null;
     const mine = st.url && !st.connected && (tab === 'local') === LOCAL.test(new URL(st.url).hostname);
@@ -396,7 +399,7 @@
     const go = () => connect(field.url.value, field.token.value).catch(() => {});
     for (const f of [field.url, field.token]) f.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
     return [h('div', { class: 'mantis-link-form' }, h('label', { for: 'mantisLinkUrl', text: 'Address' }), field.url, h('label', { for: 'mantisLinkToken', text: 'Token' }), field.token),
-            h('div', { class: 'mantis-link-row' }, h('button', { type: 'button', class: 'mantis-link-go', id: 'mantisLinkConnect', text: 'Connect', disabled: busy, onclick: go }))];
+            h('div', { class: 'mantis-link-row' }, h('button', { type: 'button', class: quiet ? '' : 'mantis-link-go', id: 'mantisLinkConnect', text: 'Connect', disabled: busy, onclick: go }))];
   }
   /* The page channel in a few words, for the panel. */
   const chanText = () => (chan.on ? (chan.fails >= 2 ? 'not reaching the server; trying again'
@@ -458,8 +461,8 @@
       body.append(
         h('p', { text: 'The agent’s language model runs on a server you start. Pick where:' }),
         h('div', { class: 'mantis-link-tabs', role: 'tablist' },
-          h('button', { type: 'button', role: 'tab', id: 'mantisLinkTabLocal', 'aria-selected': String(tab === 'local'), text: 'This computer', onclick: pick('local') }),
-          h('button', { type: 'button', role: 'tab', id: 'mantisLinkTabColab', 'aria-selected': String(tab === 'colab'), text: 'A Colab GPU', onclick: pick('colab') })));
+          h('button', { type: 'button', role: 'tab', id: 'mantisLinkTabColab', 'aria-selected': String(tab === 'colab'), text: 'A Colab GPU', onclick: pick('colab') }),
+          h('button', { type: 'button', role: 'tab', id: 'mantisLinkTabLocal', 'aria-selected': String(tab === 'local'), text: 'This computer', onclick: pick('local') })));
       // The token is written by Python itself, not by a shell's "> file": Windows PowerShell 5 would write that as UTF-16.
       if (tab === 'local') body.append(
         h('ol', { class: 'mantis-link-steps' },
@@ -477,10 +480,15 @@
             'free runtimes to be driven mainly from another web page. Sign in with Google and choose Runtime > Run all. Colab warns that the notebook ' +
             'was not written by Google: choose Run anyway.',
             h('div', { class: 'mantis-link-row', style: 'margin-top:4px' }, h('a', { class: 'mantis-link-go', id: 'mantisLinkColab', href: NOTEBOOK, target: '_blank', rel: 'noopener', text: 'Open the notebook in Colab' }))),
-          h('li', { text: 'About two minutes later, step 4 prints a link back to this page. Scroll up to it: the notebook keeps running below it, ' +
-            'and its tab must stay open while you use the agent.' }),
-          h('li', { text: 'Open that link, or paste the address and token step 4 prints here:' })),
-        ...form(''));
+          h('li', { id: 'mantisLinkColabLink' }, 'About two minutes later, step 4 prints a link back to this page, then says READY once Cloudflare has published ' +
+            'the address (sometimes a few minutes more). Click the link (the notebook keeps running below it): this page opens ' +
+            'and asks to connect to your server. Click Connect. ', h('b', { text: 'That is all:' }),
+            ' the link carries the address and the token, so there is nothing to copy or paste. Keep the notebook’s tab open while you use the agent.')),
+        // the fields are only a fallback: the link above already carries the address and the token
+        h('div', { class: 'mantis-link-alt', id: 'mantisLinkAlt' },
+          h('p', {}, h('b', { text: 'Optional:' }), ' only if the link will not open in this browser (the notebook runs on another computer, or in another ' +
+            'browser), paste the address and the token that step 4 prints under the link, then click Connect.'),
+          ...form('', true)));
       body.append(say());
     }
     if (keep) { const e = document.getElementById(keep); if (e) e.focus(); }

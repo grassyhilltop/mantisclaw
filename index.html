@@ -6,17 +6,21 @@
        2. the title and the description;
        3. the MantisClaw stylesheet and the style of the MantisClaw card, last in <head>;
        4. the MantisClaw card, first in the page (<section id="mantisIntro">): what this is, and three ways to start;
-       5. the byline under the heading is gone, and four code comments are reworded, so that no person is named in
-          this file;
+       5. the heading ("Fast Eyes with MantisClaw") and its two paragraphs, which also say what MantisClaw adds; the
+          byline under the heading is the author's, kept at their request; four code comments are reworded so that
+          they name no one;
        6. at the end of <body>: a click handler for in-page "#" links (the base tag would send them to Fast Eyes),
-          the card's buttons, and the MantisClaw scripts, by absolute path.
+          the card's buttons, and the MantisClaw scripts, by absolute path;
+       7. the webcam never starts by itself: the magic windows (Fig. 2c, 5a) start head tracking unasked only after
+          the webcam was started on this page in this visit, and otherwise show a red "Start my webcam" button (its
+          style is last in <head>); the webcam is not reopened from the last visit (restoreSession).
      To update: copy the newer Fast Eyes index.html and make the same edits. -->
 <html lang="en">
 <head>
 <base href="/fast-eyes/">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>MantisClaw: Fast Eyes with an agent you can talk to</title>
+<title>Fast Eyes with MantisClaw</title>
 <meta name="description" content="MantisClaw: the Fast Eyes camera-perception page (people, hands, objects and depth from a webcam, live in 3D, in the browser) with an agent you can talk to. The agent can only press the page's own controls; its language model runs on your own computer or on a Colab GPU you start.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -414,7 +418,7 @@ button.danger { background: #b91c1c; color: #fff; border-color: #7f1d1d; font-we
 }
 @media (max-width: 900px) { .main.world-on .duo, .main.dash .duo { grid-template-columns: minmax(0, 1fr); grid-template-areas: none; } .main.dash #world, .main.dash #worldSlot { grid-area: auto; aspect-ratio: 16 / 9; min-height: 0; } .main.dash #wristPanel, .main.dash #stage, .main.dash #tofPanel { grid-area: auto; } #duo { order: 0; } }
 </style>
-<link rel="stylesheet" href="/mantisclaw/mantis/mantis.css?v=2026-12-17f">
+<link rel="stylesheet" href="/mantisclaw/mantis/mantis.css?v=2026-12-17g">
 <style id="mantisIntroStyle">
 /* The MantisClaw card at the top: the page's own card, buttons and colours. */
 .mantis-intro { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 10px; padding: 12px 16px;
@@ -436,6 +440,15 @@ button.danger { background: #b91c1c; color: #fff; border-color: #7f1d1d; font-we
 @media (min-width: 641px) { .mantis-intro { margin-top: 28px; } }   /* room for the connection chip, fixed at the top right */
 @media (max-width: 900px) { .mantis-intro { grid-template-columns: minmax(0, 1fr); } .mantis-intro .mi-go { justify-content: flex-start; } }
 @media (max-width: 640px) { .mantis-intro { padding-bottom: 14px; } .mantis-intro .mi-btn { flex: 1 1 auto; justify-content: center; } }
+</style>
+<style id="mantisCamStyle">
+/* The magic windows' "Start my webcam" button: section 1's red webcam button, larger (the webcam never starts by itself). */
+.mwmsg button.cta.mwgo { pointer-events: auto; cursor: pointer; font-size: 21px; gap: 12px; padding: 13px 24px 13px 13px; box-shadow: 0 6px 24px rgba(0,0,0,.45); }
+.mwmsg button.cta.mwgo .n { width: 34px; height: 34px; }
+.mwmsg button.cta.mwgo:hover { filter: brightness(1.12); }
+.mwmsg button.cta.mwgo:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+.mwmsg .mwgo-or { display: table; margin: 12px auto 0; padding: 3px 10px; border-radius: 6px; background: rgba(0,0,0,.72); font-size: 13.5px; color: #f2f4f6; }
+@media (max-width: 640px) { .mwmsg button.cta.mwgo { font-size: 17px; padding: 10px 18px 10px 10px; } .mwmsg .mwgo-or { display: none; } }
 </style>
 <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
@@ -465,20 +478,23 @@ button.danger { background: #b91c1c; color: #fff; border-color: #7f1d1d; font-we
     <p id="mantisIntroMsg" role="status" aria-live="polite"></p>
     <p class="mi-foot"><a href="https://github.com/grassyhilltop/mantisclaw" target="_blank" rel="noopener">The code, on GitHub</a> ·
       <a href="https://grassyhilltop.github.io/fast-eyes/" target="_blank" rel="noopener">The original Fast Eyes page</a> ·
-      Below this card is Fast Eyes as it is: its camera stays in this tab unless you connect a server that you started.</p>
+      The controls and models below are Fast Eyes’. The webcam starts only when you ask, and its picture stays in this tab
+      unless you connect a server that you started.</p>
   </section>
   <div class="intro" id="intro">
   <header>
-    <h1>Fast Eyes</h1>
+    <h1>Fast Eyes with MantisClaw</h1>
+    <p class="byline">Joel Sadler · University of Virginia</p>
     <p><b>Fast Eyes is an educational library for teaching the foundations of fast, local AI perception</b>: what a robot or
-      any other physical AI needs when there is no internet and it has to act on its own sensors. A small model on a laptop
-      finds people, their heads and hands, the things around them and how far away they are in a few milliseconds a frame
-      (body and head pose 9.8 ms: YOLO26n-pose, Apple M5 Max, Chrome, Dec 2026), so a machine can react safely: for example
-      a robot arm that stops before it reaches a person.</p>
-    <p>It suits introductory AI courses with low-cost robot kits such as the SO-101 arm; one sample project is a robot that
-      stops when someone comes too close. No kit? Try it below with your webcam and the simulated arm. Everything runs in this
-      tab on your GPU (WebGPU); nothing is uploaded. It extends our <a href="https://grassyhilltop.github.io/pod-bay/" target="_blank" rel="noopener">PodBay</a> work (AAAI 2027), which teaches small language
-      models to see and act safely in the real world.</p>
+      any other physical AI needs to act on its own sensors. Small models find people, their heads and hands, the things
+      around them and how far away they are in a few milliseconds a frame (YOLO26n-pose: 8.6 ms in Chrome on an Apple M5 Max,
+      6.9 ms a call on an NVIDIA T4 with TensorRT FP16), so a machine can react safely: for example a low-cost
+      <span style="white-space:nowrap">SO-101</span> arm that stops before it reaches a person. It extends our
+      <a href="https://grassyhilltop.github.io/pod-bay/" target="_blank" rel="noopener">PodBay</a> work (AAAI 2027), which teaches small language models to see and act safely in the real world.</p>
+    <p><b>This copy is wired to MantisClaw.</b> Type or speak to an NVIDIA Nemotron 3.5 Bolt agent on an NVIDIA GPU (a Colab T4
+      or your own; about 0.3 s a command on a T4) and it presses this page’s controls for you, through a guard that refuses
+      anything else. An OpenClaw agent in an NVIDIA NemoClaw / OpenShell sandbox can press the same controls. Fast Eyes’
+      models run in this tab on your GPU (WebGPU); nothing leaves it unless you connect a server that you started.</p>
     <nav class="badges" aria-label="Links">
       <a class="badge" href="#ytSec"><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Try it</a>
       <a class="badge" href="https://www.loom.com/share/b4614627067643348b1bb64cee46b510" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="14" height="14" rx="2"/><path d="M16 10l6-3v10l-6-3z"/></svg>Video</a>
@@ -599,7 +615,7 @@ button.danger { background: #b91c1c; color: #fff; border-color: #7f1d1d; font-we
     <div class="mwrow">
       <figure class="mwfig">
         <div class="mwstage" id="mwStage1"><canvas class="c3" id="mwCanvas1" aria-label="The magic window: a box of grid lines with targets behind the screen, drawn from your eye"></canvas>
-          <div class="mwmsg" id="mwMsg1"><span><b>Click to start head tracking</b></span></div>
+          <div class="mwmsg" id="mwMsg1"><span><button id="mwGo1" type="button" class="cta on mwgo" title="Starts your webcam for head tracking; the face model runs in this tab"><span class="n" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-3v10l-6-3z"/></svg></span>Start my webcam</button><span class="mwgo-or">or click anywhere in the window</span></span></div>
           <div class="ptitle">Fig. 2c · magic window</div></div>
         <figcaption class="note"><b class="fig">Figure 2c.</b> The magic window, live: MediaPipe Face Landmarker finds your irises
           (3.8 MB, in this tab), the distance comes from the whole face's fit, and the 3D camera sits at your eye with an
@@ -717,7 +733,7 @@ button.danger { background: #b91c1c; color: #fff; border-color: #7f1d1d; font-we
           <div class="mwbar"><label class="note">Object <select id="mwScene3"></select></label>
             <label class="note" title="How much the view moves for a head move: 1 is a real window; less is calmer">Parallax <input id="mwGain3" type="range" min="0" max="2.5" step="0.05" value="0.25"> <b class="mono" id="mwGainV3">0.25</b></label></div>
           <div class="mwstage" id="mwStage3"><canvas class="c3" id="mwCanvas3" aria-label="The magic window with an object behind the screen"></canvas>
-            <div class="mwmsg" id="mwMsg3"><span><b>Click to start head tracking</b></span></div>
+            <div class="mwmsg" id="mwMsg3"><span><button id="mwGo3" type="button" class="cta on mwgo" title="Starts your webcam for head tracking; the face model runs in this tab"><span class="n" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-3v10l-6-3z"/></svg></span>Start my webcam</button><span class="mwgo-or">or click anywhere in the window</span></span></div>
             <div class="ptitle">Fig. 5a · objects</div></div>
           <figcaption class="note" id="mwStatus3"><b class="fig">Figure 5a.</b> Objects just behind the glass: the Stanford bunny,
             Khronos glTF samples and Littlest Tokyo.</figcaption>
@@ -1158,18 +1174,18 @@ const $ = id => document.getElementById(id);
 const w1 = new MagicWindow({ stage: $('mwStage1'), canvas: $('mwCanvas1'), targets: true, pip: true, onStatus: t => { $('mwStatus1').textContent = t; } });
 const w3 = new MagicWindow({ stage: $('mwStage3'), canvas: $('mwCanvas3'), targets: false, pip: true, onStatus: t => { if (t) $('mwStatus3').innerHTML = `<b class="fig">Figure 5a.</b> ${t}`; } });
 const started = () => { for (const id of ['mwMsg1', 'mwMsg3']) $(id).hidden = true; $('mwStatus1').textContent = `Tracking your eyes (${head.delegate === 'GPU' ? 'on the GPU' : 'on the CPU'}): slide your head left and right.`; };
-const failed = e => { $('mwStatus1').textContent = `Head tracking did not start: ${e && e.name === 'NotAllowedError' ? 'the camera was not allowed' : (e && e.message) || e}`; };
+const goHtml = { mwMsg1: $('mwMsg1').innerHTML, mwMsg3: $('mwMsg3').innerHTML };   // the red "Start my webcam" button, back after a failed start
+const failed = e => { $('mwStatus1').textContent = `Head tracking did not start: ${e && e.name === 'NotAllowedError' ? 'the camera was not allowed' : (e && e.message) || e}`;
+  setTimeout(() => { if (!head.on) for (const id of ['mwMsg1', 'mwMsg3']) $(id).innerHTML = goHtml[id]; }); };   // after the click's "Loading…", which a quick failure (no camera API) can come before
 for (const st of ['mwStage1', 'mwStage3']) { wireStage($(st), { onStart: started, onError: failed }); $(st).addEventListener('click', () => { if (!head.on) for (const id of ['mwMsg1', 'mwMsg3']) $(id).querySelector('span').innerHTML = 'Loading the face model (3.8 MB) and asking for the camera…'; }); }
 head.listeners.add(started);
-// no click needed once the camera is allowed: when section 1 or 2 opens the webcam (fe:camera), or on a visit where the
-// browser already allows it, head tracking starts by itself (no prompt; the face model runs only while a window shows)
+// MantisClaw: the webcam never starts by itself. Head tracking starts unasked only once this page has opened the webcam
+// in this visit at your request (section 1 or 2, or the agent asked to: fe:camera); otherwise a click on a window or on
+// its red "Start my webcam" button starts it. Scrolling alone never does, even where the browser already allows the
+// camera. (The face model runs only while a window shows.)
 const autoStart = () => { if (!head.on) startHead().catch(() => {}); };
 head.pause = () => typeof armBusy === 'function' && armBusy();   // while the arm is armed the face model rests (the GPU is the stops')
 window.addEventListener('fe:camera', autoStart);
-if (navigator.permissions && navigator.permissions.query) navigator.permissions.query({ name: 'camera' }).then(p => {
-  const watch = () => new IntersectionObserver((es, ob) => { if (es.some(x => x.isIntersecting)) { ob.disconnect(); autoStart(); } }).observe($('mwStage1'));
-  if (p.state === 'granted') watch(); p.onchange = () => { if (p.state === 'granted') autoStart(); };
-}).catch(() => {});
 for (const [k, s] of Object.entries(SCENES)) if (k !== 'tube' && k !== 'room') { const o = document.createElement('option'); o.value = k; o.textContent = s.label; $('mwScene3').appendChild(o); }
 $('mwScene3').value = 'helmet';
 $('mwScene3').addEventListener('change', () => w3.setScene($('mwScene3').value));
@@ -4817,7 +4833,8 @@ async function restoreSession() {
   if (!world.mod) return;
   if (r.tof) { $('tofOn').checked = true; await setTofOn(true); }
   if (r.arm !== false) { $('armOn').checked = true; await setArmOn(true); }
-  if (r.cam && !running) startStream('cam');
+  // MantisClaw: the webcam is not reopened from the last visit; it starts only when you ask (this line in Fast Eyes:
+  // if (r.cam && !running) startStream('cam');). The origin's storage is shared with the Fast Eyes page.
   if (r.cam2) { await listCam2(); if ($('cam2Sel').value) startCam2(); }
 }
 async function startSample() {
@@ -4879,11 +4896,11 @@ document.addEventListener('click', function (e) {
 })();
 </script>
 <!-- The agent's scripts, by absolute path (the base tag points every relative path at Fast Eyes). Each attaches to window.Mantis. -->
-<script src="/mantisclaw/mantis/actions.js?v=2026-12-17f"></script>
-<script src="/mantisclaw/mantis/link.js?v=2026-12-17f"></script>
-<script src="/mantisclaw/mantis/remote.js?v=2026-12-17f"></script>
-<script src="/mantisclaw/mantis/cursor.js?v=2026-12-17f"></script>
-<script src="/mantisclaw/mantis/chat.js?v=2026-12-17f"></script>
-<script src="/mantisclaw/mantis/agent.js?v=2026-12-17f"></script>
+<script src="/mantisclaw/mantis/actions.js?v=2026-12-17g"></script>
+<script src="/mantisclaw/mantis/link.js?v=2026-12-17g"></script>
+<script src="/mantisclaw/mantis/remote.js?v=2026-12-17g"></script>
+<script src="/mantisclaw/mantis/cursor.js?v=2026-12-17g"></script>
+<script src="/mantisclaw/mantis/chat.js?v=2026-12-17g"></script>
+<script src="/mantisclaw/mantis/agent.js?v=2026-12-17g"></script>
 </body>
 </html>
