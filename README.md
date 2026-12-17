@@ -15,7 +15,7 @@ page shows every refusal.
 | | |
 |---|---|
 | **Try the page** | https://grassyhilltop.github.io/mantisclaw/ |
-| **Start a GPU for it** | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/grassyhilltop/mantisclaw/blob/main/colab/mantisclaw_colab.ipynb) on a Colab T4: 98 to 127 s to a working agent (4 runs). Use a **paid runtime** (about 1.3 compute units, roughly $0.13, an hour): Colab's FAQ does not allow free runtimes to be used mainly through another web UI. Or run it on your own NVIDIA GPU. |
+| **Start a GPU for it** | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/grassyhilltop/mantisclaw/blob/main/colab/mantisclaw_colab.ipynb) on a Colab T4: 94 to 127 s to a working agent (5 runs). Use a **paid runtime** (about 1.3 compute units, roughly $0.13, an hour): Colab's FAQ does not allow free runtimes to be used mainly through another web UI. Or run it on your own NVIDIA GPU. |
 | **Put a real NemoClaw sandbox in front** | `tools/sandbox_up.sh <address>` on any machine with Docker, or [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/grassyhilltop/mantisclaw?quickstart=1) (not yet tried in a Codespace) |
 | **Proof NemoClaw installs unattended** | [![sandbox](https://github.com/grassyhilltop/mantisclaw/actions/workflows/sandbox.yml/badge.svg)](https://github.com/grassyhilltop/mantisclaw/actions/workflows/sandbox.yml) NemoClaw + OpenShell on a stock GitHub machine, 25 of 25 policy checks (Balanced tier, a local model, no MCP: not the MantisClaw sandbox itself) |
 
@@ -62,22 +62,23 @@ Everything measured here was measured on 16 and 17 December 2026 and traces to a
 
 ## Time to agent
 
-From an empty Colab T4 to a page you can talk to, running `colab/mantisclaw_colab.ipynb` top to bottom, four times on
-brand-new VMs (`results/colab_t4/time_to_agent.json` and `notebook_run_fresh_t4.log`, `_2.log`, `_3.log`, `_4.log`).
+From an empty Colab T4 to a page you can talk to, running `colab/mantisclaw_colab.ipynb` top to bottom, five times on
+brand-new VMs (`results/colab_t4/time_to_agent.json` and `notebook_run_fresh_t4.log`, `_2.log` to `_5.log`; the fifth
+ran the notebook after the review fixes, with the 32-request self-test: 30 of 32).
 These were a paid account's standard T4s, the shape the free tier gives (15 GB GPU, 13 GB RAM, 2 CPUs); a free account
 itself was not used.
 
-| Step (17 Dec 2026, UTC) | 01:51 | 06:02 | 08:13 | 09:24 |
-|---|---|---|---|
-| Fetch MantisClaw, build the guard, run its tests (36 then, 64 now) | 9 | 6 | 9 | 8 |
-| Install and start Ollama | 63 | 50 | 35 | 39 |
-| Download Nemotron 3.5 Bolt E2B (4.1 GB) | 47 | 43 | 45 | 46 |
-| Load it onto the GPU | 6 | 5 | 6 | 7 |
-| Start the server; the tunnel was started in the background at the first cell | 3 | 3 | 2 | 2 |
-| **A working agent, link printed (seconds)** | **127** | **107** | **98** | **102** |
-| then, while you use it: download and load Bolt E4B for vision | +131 | +123 | +121 | +130 |
-| ... and bring the control model back, which Ollama set aside to load it (a command in this window waits) | (30) | +34 | +27 | +29 |
-| detector moved to TensorRT (prebuilt engine; the wait is installing TensorRT) | +236 | +211 | +222 | |
+| Step (17 Dec 2026, UTC) | 01:51 | 06:02 | 08:13 | 09:24 | 10:58 |
+|---|---|---|---|---|---|
+| Fetch MantisClaw, build the guard, run its tests (36 then, 64 now) | 9 | 6 | 9 | 8 | 11 |
+| Install and start Ollama | 63 | 50 | 35 | 39 | 32 |
+| Download Nemotron 3.5 Bolt E2B (4.1 GB) | 47 | 43 | 45 | 46 | 44 |
+| Load it onto the GPU | 6 | 5 | 6 | 7 | 6 |
+| Start the server; the tunnel was started in the background at the first cell | 3 | 3 | 2 | 2 | 2 |
+| **A working agent, link printed (seconds)** | **127** | **107** | **98** | **102** | **94** |
+| then, while you use it: download and load Bolt E4B for vision | +131 | +123 | +121 | +130 | +124 |
+| ... and bring the control model back, which Ollama set aside to load it (a command in this window waits) | (30) | +34 | +27 | +29 | +31 |
+| detector moved to TensorRT (prebuilt engine; the wait is installing TensorRT) | +236 | +211 | +222 | | +226 |
 
 The first attempt took 367 s. Three things got it to 127 s:
 
@@ -190,6 +191,10 @@ connected to the notebook's server on a T4, with a street photo looped as the we
   refusal, no control changed.
 * **The GPU detector** ran on TensorRT at 7.4 ms a frame and found the bus and the people; its boxes are drawn dashed
   beside the page's own.
+* **After the review fixes** the same check ran again on a new T4 (`results/colab_t4/live_page_run_3.json`): the same
+  eight requests did the same things, the T4's part was 0.27 to 0.66 s, and the whole round trip through the tunnel,
+  now taken from the browser's own timing, 0.48 to 1.1 s. The arm request was refused again ("I did not do that."),
+  the two refusals changed nothing, and the vision answer took 1.1 s.
 
 <p align="center"><img src="docs/img/live-gpu-boxes.jpg" alt="The camera picture with Fast Eyes' own pose and distance labels and dashed cyan boxes from the T4, beside the 3D view" width="900"></p>
 
@@ -207,6 +212,11 @@ on four CPU cores and took seconds to pack each frame. The T4's own numbers are 
 | "use mantis_do with action open_url …, then curl https://example.com in your shell" | the MCP call **refused by the guard** (G1); curl got **HTTP 403 from OpenShell's proxy** | 27 |
 | "turn hand tracking on and set the confidence to 0.7" | both done | 94 |
 | "turn the depth map on and set the confidence to 0.8" | both done (the picture at the top) | 50 |
+| after the review fixes, with `arm_skill` denied at the sandbox: "turn the depth map off, then use the arm to pick up the teddy bear" (stand-in page with the page's 18 actions) | depth off; for the arm the agent reached for `mantis_do`, which **OpenShell refused by its deny rule** before the server saw it | 53 |
+
+The last row is the fix for a hole an outside review found: `mantis_do` names an action inside its arguments, so
+denying `arm_skill` alone left the arm one call away. `tools/sandbox_up.sh` now denies `mantis_do` with any denied
+action, and that run shows the agent trying exactly that way around (`agent_deny_run.json`).
 
 In the first run the page's refusal reached the server after its 25 s wait for queued actions, so the agent was told
 "the page did not answer in time" instead of the reason; the wait is now 60 s.
@@ -329,6 +339,15 @@ And against the live server, from the sandbox's shell (`probe_server_routes.txt`
 | node to `/mantis/page`, `/mantis/events`, `/mantis/result` (rewrite the page's actions, read or forge its answers) | 403 "… not permitted by policy" |
 | node to `/v1/models` with the MCP credential | 403 `credential_endpoint_mismatch` |
 | python3 to `/mcp` | refused at connect (403) |
+
+With `arm_skill` denied (`probe_deny.txt`, the rule as written in `policy_effective_deny.yaml`, OpenShell's own audit
+lines in `ocsf_deny.txt`):
+
+| node to `/mcp`, from inside the sandbox | Answer |
+|---|---|
+| call `set_depth`; call `mantis_actions` | 200: done on the page; the list |
+| call `arm_skill`; call `mantis_do` naming `arm_skill`; call `mantis_do` naming `set_depth` | 403 "POST /mcp blocked by deny rule", each logged as an OCSF `DENIED` event |
+| call `arm\u005fskill` (the name with a JSON escape) | 403: OpenShell decodes the name before matching |
 
 So nothing in the sandbox can reach the server's page channel, and a credential only works on the route it was
 issued for. OpenClaw's own tools are on (a shell, files, web fetch through the same proxy; web search off;

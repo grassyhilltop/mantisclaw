@@ -23,6 +23,9 @@ quiet() { grep -v -E 'ExperimentalWarning|trace-warnings|CA_BUNDLE|SSL_CERT' | g
 # the header goes to curl on stdin (printf is a shell builtin), never in a command line that ps can show
 code=$(printf 'Authorization: Bearer %s\n' "$MANTIS_TOKEN" | curl -s -m 30 -o /dev/null -w '%{http_code}' -H @- "$ADDR/mantis/info" || true)
 [ "$code" = 200 ] || { echo "The server at $ADDR did not accept the token (HTTP $code). Is the notebook still running?"; exit 1; }
+models=$(printf 'Authorization: Bearer %s\n' "$MANTIS_TOKEN" | curl -s -m 30 -H @- "$ADDR/v1/models" || true)
+echo "$models" | grep -qE "\"id\": *\"$MODEL(:latest)?\"" || {
+  echo "The server does not offer the model '$MODEL' yet. In the notebook, run step 5 (it makes bolt-e4b-fast), or set MODEL=..."; exit 1; }
 gateway_up() { timeout 60 openshell sandbox list < /dev/null > /dev/null 2>&1; }
 if command -v nemoclaw > /dev/null && nemoclaw list < /dev/null 2> /dev/null | grep -q "^ *$SANDBOX\b" && gateway_up; then
   # Reuse it only if it is no wider than the Restricted tier: these hosts come with the Balanced tier's presets
@@ -35,7 +38,9 @@ if command -v nemoclaw > /dev/null && nemoclaw list < /dev/null 2> /dev/null | g
     exit 1
   fi
   echo "Pointing sandbox '$SANDBOX' at $ADDR ..."
-  nemoclaw inference set --provider custom --model "$MODEL" --endpoint-url "$ADDR/v1" --credential-env COMPATIBLE_API_KEY --sandbox "$SANDBOX" < /dev/null 2>&1 | quiet | tail -2
+  point() { nemoclaw inference set --provider custom --model "$MODEL" --endpoint-url "$ADDR/v1" --credential-env COMPATIBLE_API_KEY --sandbox "$SANDBOX" < /dev/null 2>&1 | quiet | tail -2; }
+  # the first try after a new address can be refused while OpenShell's route settles (seen once as CONNECT 403)
+  point || { echo "Trying once more in 15 s ..."; sleep 15; point; }
 else
   if command -v nemoclaw > /dev/null && ! gateway_up; then
     # After a restart the OpenShell gateway is not running (it is a user service; a container has no systemd to bring
