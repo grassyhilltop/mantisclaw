@@ -10,6 +10,11 @@ It does three jobs, all behind one bearer token:
   POST /mantis/detect  one JPEG frame in, detections out, from a YOLO model on this machine's GPU.
   POST /mantis/look    one JPEG frame and a question in, a short answer out, from a vision-capable model.
   GET  /mantis/info    what is running here: GPU, models, guard backend, policy.
+  POST /mcp            the same page actions as MCP tools (Streamable HTTP, JSON replies), for an agent that brings
+                       its own model: an OpenClaw agent in a NemoClaw sandbox attaches with `nemoclaw <box> mcp add`.
+                       The page keeps a channel open (GET /mantis/events, POST /mantis/page, POST /mantis/result).
+  ANY  /v1/...         passed through to Ollama's OpenAI-compatible API, so one address and one token also serve
+                       as the model endpoint for a NemoClaw sandbox on another machine.
   GET  /health         liveness only; needs no token and says nothing else.
 
 The model never gets a shell, a browser or a network tool here: its only outputs are text and allowlisted actions.
@@ -212,7 +217,10 @@ class Detector:
         model = YOLO(name)
         if backend in ("auto", "tensorrt") and torch.cuda.is_available():
             try:
-                engine = model.export(format="engine", half=True, imgsz=640, verbose=False)
+                try:
+                    engine = model.export(format="engine", quantize=16, imgsz=640, verbose=False)   # FP16
+                except (TypeError, SyntaxError, ValueError):
+                    engine = model.export(format="engine", half=True, imgsz=640, verbose=False)     # older Ultralytics
                 model = YOLO(engine)
                 self.backend = "tensorrt-fp16"
             except Exception as e:  # no TensorRT on this machine: stay on PyTorch
@@ -252,9 +260,95 @@ class Detector:
 
 
 DETECTOR = None
+DETECTOR_STATE = {"state": "none" if A.detector == "none" else "loading", "error": None, "load_s": None}
+
+
+def load_detector():
+    """In the background: the agent is usable while the detector downloads and TensorRT builds its engine."""
+    global DETECTOR
+    t0 = time.time()
+    try:
+        d = Detector(A.detector, A.detector_backend)
+        DETECTOR = d
+        DETECTOR_STATE.update(state="ready", load_s=round(time.time() - t0, 1))
+        log("detector ready", d.name, d.backend, DETECTOR_STATE["load_s"], "s")
+    except Exception as e:
+        DETECTOR_STATE.update(state="failed", error=type(e).__name__ + ": " + str(e)[:200])
+        log("detector failed", DETECTOR_STATE["error"])
+
+
 if A.detector != "none" and not FAKE_DETECT:
-    DETECTOR = Detector(A.detector, A.detector_backend)
-    log("detector", DETECTOR.name, DETECTOR.backend)
+    threading.Thread(target=load_detector, daemon=True).start()
+
+# ---- the page channel and MCP: an outside agent asks for actions, the page carries them out -------------------
+PAGE = {"manifest": {"actions": []}, "state": {}, "seen": 0.0}
+QUEUE, RESULTS, QCOND = [], {}, threading.Condition()
+SEQ = [0]
+MCP_TOOLS = [
+    {"name": "mantis_actions", "description": "List the actions the camera page offers right now, with their arguments, and the page's current state.",
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "mantis_do", "description": "Carry out one action on the camera page. 'action' must be a name from mantis_actions; 'args' its arguments.",
+     "inputSchema": {"type": "object", "properties": {"action": {"type": "string"}, "args": {"type": "object"}}, "required": ["action"]}},
+]
+
+
+def page_online():
+    return time.time() - PAGE["seen"] < 40
+
+
+def mcp_do(name, args):
+    if not page_online():
+        return True, "No MantisClaw page is connected to this server right now."
+    call = {"name": name, "args": args or {}}
+    v = GUARD.check(POLICY, PAGE["manifest"], [call])[0]
+    if not v.get("allow"):
+        STATS["denied"] += 1
+        with QCOND:                                   # the page still hears about it, for its ledger
+            SEQ[0] += 1
+            QUEUE.append({"id": SEQ[0], "kind": "refused", **call, "rule": v.get("rule"), "reason": v.get("reason")})
+            QCOND.notify_all()
+        return True, f"Refused by the guard ({v.get('rule')}): {v.get('reason')}"
+    with QCOND:
+        SEQ[0] += 1
+        cid = SEQ[0]
+        QUEUE.append({"id": cid, "kind": "do", **call})
+        QCOND.notify_all()
+        end = time.time() + 25
+        while cid not in RESULTS and time.time() < end:
+            QCOND.wait(timeout=end - time.time())
+        r = RESULTS.pop(cid, None)
+    if r is None:
+        return True, "The page did not answer in time."
+    return (not r.get("ok")), ("Done: " if r.get("ok") else "The page could not do it: ") + str(r.get("detail", ""))[:300]
+
+
+def mcp(req):
+    """One JSON-RPC message in, one out (None for notifications)."""
+    mid, method, params = req.get("id"), req.get("method"), req.get("params") or {}
+    def ok(result):
+        return {"jsonrpc": "2.0", "id": mid, "result": result}
+    if method == "initialize":
+        return ok({"protocolVersion": params.get("protocolVersion") or "2025-06-18", "capabilities": {"tools": {}},
+                   "serverInfo": {"name": "mantisclaw", "version": VERSION},
+                   "instructions": "Tools to operate a live camera-perception page. Call mantis_actions first; then mantis_do with one of the listed actions."})
+    if method == "ping":
+        return ok({})
+    if method == "tools/list":
+        return ok({"tools": MCP_TOOLS})
+    if method == "tools/call":
+        name, args = params.get("name"), params.get("arguments") or {}
+        STATS["mcp"] = STATS.get("mcp", 0) + 1
+        if name == "mantis_actions":
+            text = json.dumps({"page_connected": page_online(), "actions": PAGE["manifest"].get("actions", []), "state": PAGE["state"]})
+            return ok({"content": [{"type": "text", "text": text}], "isError": False})
+        if name == "mantis_do":
+            is_err, text = mcp_do(str(args.get("action", "")), args.get("args"))
+            log("mcp do", args.get("action"), "->", text[:80])
+            return ok({"content": [{"type": "text", "text": text}], "isError": is_err})
+        return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "unknown tool"}}
+    if mid is None:
+        return None
+    return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": "method not found"}}
 
 
 def look(req):
@@ -317,22 +411,95 @@ class H(BaseHTTPRequestHandler):
                 "name": "mantisclaw", "version": VERSION, "gpu": gpu_info(), "model": "fake" if FAKE_LLM else A.model,
                 "model_capabilities": [] if FAKE_LLM else model_caps(A.model),
                 "vision_model": (A.vision_model or A.model) if not FAKE_LLM and "vision" in model_caps(A.vision_model or A.model) else None,
-                "detector": {"model": "fake", "backend": "fake"} if FAKE_DETECT else
-                            ({"model": DETECTOR.name, "backend": DETECTOR.backend} if DETECTOR else None),
+                "detector": {"model": "fake", "backend": "fake", "state": "ready"} if FAKE_DETECT else
+                            ({"model": DETECTOR.name, "backend": DETECTOR.backend, **DETECTOR_STATE} if DETECTOR else
+                             ({"model": A.detector, **DETECTOR_STATE} if A.detector != "none" else None)),
+                "page_connected": page_online(),
                 "guard": GUARD.backend, "policy": {k: POLICY[k] for k in ("max_actions_per_turn", "never", "max_text_length") if k in POLICY},
                 "stats": {k: STATS[k] for k in ("chat", "detect", "look", "denied")}, "uptime_s": round(time.time() - STATS["started"])})
+        if path == "/mantis/events":                     # the page waits here for actions an MCP agent asked for
+            q = dict(p.split("=", 1) for p in self.path.split("?", 1)[1].split("&") if "=" in p) if "?" in self.path else {}
+            after = int(q.get("after", 0) or 0)
+            PAGE["seen"] = time.time()
+            end = time.time() + 20
+            with QCOND:
+                while not [c for c in QUEUE if c["id"] > after] and time.time() < end:
+                    QCOND.wait(timeout=end - time.time())
+                out = [c for c in QUEUE if c["id"] > after]
+                del QUEUE[:max(0, len(QUEUE) - 50)]
+            PAGE["seen"] = time.time()
+            return self.send_json(200, {"events": out})
+        if path.startswith("/v1/"):
+            return self.passthrough(None)
+        if path == "/mcp":
+            return self.send_json(405, {"error": "this MCP endpoint answers POST only"})
         return self.send_json(404, {"error": "not found"})
+
+    def passthrough(self, body):
+        """/v1/... to Ollama, streamed back. The Authorization header stops here."""
+        import http.client
+        import urllib.parse
+        up = urllib.parse.urlsplit(A.ollama)
+        conn = http.client.HTTPConnection(up.hostname, up.port or 80, timeout=1800)
+        try:
+            conn.request(self.command, self.path, body, {"Content-Type": self.headers.get("Content-Type", "application/json")})
+            r = conn.getresponse()
+            self.send_response(r.status)
+            self.cors()
+            self.send_header("Content-Type", r.getheader("Content-Type", "application/json"))
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            while True:
+                chunk = r.read1(65536)
+                if not chunk:
+                    break
+                self.wfile.write(b"%x\r\n%s\r\n" % (len(chunk), chunk))
+                self.wfile.flush()
+            self.wfile.write(b"0\r\n\r\n")
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        finally:
+            conn.close()
 
     def do_POST(self):
         path = self.path.split("?")[0]
         if not self.authed():
             return self.send_json(401, {"error": "missing or wrong token"})
         n = int(self.headers.get("Content-Length") or 0)
-        if n <= 0 or n > MAX_BODY:
+        if n < 0 or n > MAX_BODY or (n == 0 and not path.startswith("/v1/")):
             return self.send_json(413, {"error": "empty or too large"})
-        body = self.rfile.read(n)
+        body = self.rfile.read(n) if n else b""
         STATS["last_request"] = time.time()
+        if path.startswith("/v1/"):
+            STATS["v1"] = STATS.get("v1", 0) + 1
+            return self.passthrough(body)
         try:
+            if path == "/mcp":
+                msg = json.loads(body)
+                if isinstance(msg, list):
+                    out = [r for r in (mcp(m) for m in msg) if r is not None]
+                else:
+                    out = mcp(msg)
+                if out is None or out == []:
+                    self.send_response(202)
+                    self.cors()
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                return self.send_json(200, out)
+            if path == "/mantis/page":                   # the page tells the server what it offers and how it stands
+                d = json.loads(body)
+                if isinstance(d.get("manifest"), dict):
+                    PAGE["manifest"] = d["manifest"]
+                PAGE["state"] = d.get("state") or {}
+                PAGE["seen"] = time.time()
+                return self.send_json(200, {"ok": True})
+            if path == "/mantis/result":
+                d = json.loads(body)
+                with QCOND:
+                    RESULTS[int(d.get("id", 0))] = {"ok": bool(d.get("ok")), "detail": str(d.get("detail", ""))[:300]}
+                    QCOND.notify_all()
+                return self.send_json(200, {"ok": True})
             if path == "/mantis/chat":
                 STATS["chat"] += 1
                 return self.send_json(200, chat(json.loads(body)))
@@ -344,7 +511,10 @@ class H(BaseHTTPRequestHandler):
                     return self.send_json(200, {"detections": [{"label": "person", "conf": 0.9, "box": [0.3, 0.2, 0.4, 0.6]}],
                                                 "model": "fake", "backend": "fake", "ms": {"decode": 0, "infer": 0, "server": 0}})
                 if DETECTOR is None:
-                    return self.send_json(501, {"error": "no detector on this server (start it with --detector yolo26n.pt)"})
+                    if DETECTOR_STATE["state"] == "loading":
+                        return self.send_json(503, {"error": "the detector is still loading", "state": "loading"})
+                    return self.send_json(501, {"error": "no detector on this server (start it with --detector yolo26n.pt)",
+                                                "detail": DETECTOR_STATE.get("error")})
                 return self.send_json(200, DETECTOR.run(body, conf))
             if path == "/mantis/look":
                 STATS["look"] += 1
