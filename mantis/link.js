@@ -38,7 +38,8 @@
 
   const TOKEN_GONE = 'The server no longer accepts the token. It may have restarted with a new one.';
   let st = { mode: 'none', url: '', connected: false, info: null };
-  let token = '', lastError = '', notice = '', pending = null, busy = false, gone = false, misses = 0, tab = 'colab';   // a Colab GPU is the usual way, so its tab comes first
+  let token = '', lastError = '', notice = '', pending = null, busy = false, gone = false, misses = 0, tab = 'colab';
+  let waitMsg = '', gen = 0;   // waiting for a new Colab address to start answering; gen cancels a wait   // a Colab GPU is the usual way, so its tab comes first
   const listeners = { change: new Set() };
   function emit() {
     paint();
@@ -92,15 +93,33 @@
       c = cleanUrl(rawUrl);
       if (!tok) throw new LinkError('token', 'Paste the token too. The server prints where it keeps it.');
     } catch (e) { lastError = e.message; paint(); throw e; }
-    busy = true; lastError = ''; notice = ''; pending = null; gone = false; paint();
+    const my = ++gen;
+    busy = true; lastError = ''; notice = ''; waitMsg = ''; pending = null; gone = false; paint();
     try {
-      let h;
+      let h, fail = null;
       try {
         try { h = await request(c.url, '/health', { timeout: 8000 }); }
         catch (e) { if (e.code !== 'network') throw e; await new Promise(r => setTimeout(r, 200)); h = await request(c.url, '/health', { timeout: 8000 }); }   // once more: a connection the server had let go answers nothing the first time
-      } catch (e) {
-        if (e.code === 'network' && await reachable(c.url)) throw new LinkError('origin', `The server is there, but it does not take requests from this page. Start it with --origins ${location.origin}`);
-        if (e.code === 'network' || e.code === 'timeout') throw new LinkError(e.code, c.mode === 'local'
+      } catch (e) { fail = e; }
+      /* A new Colab (Cloudflare) address can take minutes to start answering: on 17 Dec 2026, 3 to 7. Keep asking, and say
+         so, instead of giving up at once; the notebook's step 4 says READY once its address works. */
+      const silent = e => e && (e.code === 'network' || e.code === 'timeout');
+      if (silent(fail) && c.mode !== 'local' && !(await reachable(c.url))) {
+        const t0 = Date.now();
+        while (silent(fail) && Date.now() - t0 < 10 * 60000) {
+          waitMsg = `Waiting for ${c.url} to answer (${Math.round((Date.now() - t0) / 1000)} s). A new Colab address can take a few minutes ` +
+            'to start working; this connects by itself once the notebook\u2019s step 4 says READY. Keep this tab open.';
+          paint();
+          await new Promise(r => setTimeout(r, 10000));
+          if (my !== gen) throw new LinkError('stopped', 'Stopped waiting.');
+          try { h = await request(c.url, '/health', { timeout: 8000 }); fail = null; } catch (e) { fail = e; }
+        }
+        waitMsg = '';
+        if (silent(fail)) throw new LinkError(fail.code, `No answer from ${c.url} after 10 minutes. Is the notebook still running, and did its step 4 say READY?`);
+      }
+      if (fail) {
+        if (fail.code === 'network' && await reachable(c.url)) throw new LinkError('origin', `The server is there, but it does not take requests from this page. Start it with --origins ${location.origin}`);
+        if (silent(fail)) throw new LinkError(fail.code, c.mode === 'local'
           ? `No answer from ${c.url}. Is the server running? The browser may also ask to let this page reach apps on this computer: allow it.`
           : `No answer from ${c.url}. Is the notebook still running?`);
         throw new LinkError('server', `${c.url} answers, but not as a MantisClaw server.`);
@@ -119,12 +138,13 @@
       if (st.connected && st.url !== c.url) { /* the earlier connection stays as it was */ }
       else if (!st.connected) { st = { mode: 'none', url: c.url, connected: false, info: null }; token = tok; tab = c.mode === 'local' ? 'local' : 'colab'; }
       throw e;
-    } finally { busy = false; emit(); }
+    } finally { busy = false; waitMsg = ''; emit(); }
   }
   /* Disconnect says so, and stays on the tab the person came from. A Colab notebook does not hear of it: its GPU runs on
      until it is stopped there or releases itself (the notebook's IDLE_MIN, 30 minutes without use by default). */
   function disconnect() {
     const was = st.connected ? { url: st.url, mode: st.mode } : null;
+    gen++;                                              // also stops waiting for an address that does not answer yet
     chanStop();
     token = ''; lastError = ''; pending = null; gone = false; misses = 0;
     notice = !was ? '' : `Disconnected from ${was.url}.` + (was.mode === 'colab'
@@ -387,7 +407,8 @@
     catch (e) { /* call() has already said so if the server is gone */ }
   }
   function close() { if (!panel) return; panel.hidden = true; chip.setAttribute('aria-expanded', 'false'); }
-  const say = () => h('div', { class: 'mantis-link-msg' + (lastError ? ' err' : ''), role: 'status', id: 'mantisLinkMsg', text: busy ? 'Connecting…' : lastError || notice });
+  const say = () => h('div', { class: 'mantis-link-msg' + (lastError ? ' err' : ''), role: 'status', id: 'mantisLinkMsg', text: busy ? (waitMsg || 'Connecting…') : lastError || notice },
+    busy && waitMsg ? h('button', { type: 'button', id: 'mantisLinkStopWait', text: 'Stop waiting', style: 'margin-left:8px', onclick: () => { gen++; } }) : null);
   function form(defUrl, quiet) {                       // quiet: a plain Connect button, for a fallback that is not the main way
     // what was typed stays through a repaint of the same tab; else the address last tried here, else the usual one
     const typed = field.tab === tab && field.url ? { url: field.url.value, token: field.token.value } : null;
@@ -419,7 +440,7 @@
     const i = st.info || {}, model = i.model ? String(i.model).slice(0, 40) : 'model not reported';
     chip.dataset.state = st.connected ? 'on' : busy ? 'busy' : pending ? 'ask' : gone ? 'lost' : 'off';
     chipText.textContent = st.connected ? `Agent: connected · ${gpuName(i.gpu) || 'no GPU'} · ${model}${d && d.on ? ' · sending frames' : ''}`
-      : busy ? 'Agent: connecting…' : pending ? 'Agent: connect?' : gone ? 'Agent: server not answering' : 'Agent: not connected';
+      : busy ? (waitMsg ? 'Agent: waiting for the server…' : 'Agent: connecting…') : pending ? 'Agent: connect?' : gone ? 'Agent: server not answering' : 'Agent: not connected';
     chip.title = st.connected ? `Connected to ${st.url} (${st.mode === 'local' ? 'this computer' : 'a server you started'}). Click for details.` : 'Connect the agent to a server';
   }
   function paint() {
@@ -494,7 +515,7 @@
     }
     if (keep) { const e = document.getElementById(keep); if (e) e.focus(); }
     /* a new message is brought into view: in a short window the panel scrolls, and it is the line that says what to do */
-    const said = busy ? '' : lastError || notice;
+    const said = busy ? waitMsg : lastError || notice;
     if (said && said !== shownMsg) { const m = document.getElementById('mantisLinkMsg'); if (m && m.scrollIntoView) m.scrollIntoView({ block: 'nearest' }); }
     shownMsg = said;
   }
