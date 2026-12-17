@@ -27,7 +27,8 @@
   --mantis-kb: 0px;                   /* height of an on-screen keyboard, set by cursor.js */
   --mantis-lift: 0px;                 /* room for something else in the bottom right corner, set by cursor.js */
   /* also set by cursor.js: --mantis-vh, the height of the part of the window that can be seen (above an on-screen
-     keyboard), and --mantis-dock-x, where the resting cursor begins. Until then the fallbacks in the rules below hold. */
+     keyboard), and --mantis-dock-x and --mantis-dock-y, the tip of the resting cursor's arrow; by chat.js:
+     --mantis-chat-b, where the open input ends. Until then the fallbacks in the rules below hold. */
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -60,10 +61,15 @@
 #mantisLayer .mantis-cursor.mantis-int, #mantisLayer .mantis-cursor.mantis-int * { pointer-events: auto; }
 #mantisLayer .mantis-bubble .mantis-x { pointer-events: auto; }
 
+/* The MantisClaw page's own card (index.html) is the first thing on that page: it starts a little lower, so at the top
+   of the page the resting cursor and its name tag have a band of their own above the card's title, at every width (on
+   a wide window the connection chip shares that band, at the right). */
+#mantisIntro { margin-top: 36px; }
+
 .mantis-cursor { position: absolute; left: 0; top: 0; transition: opacity .6s; -webkit-tap-highlight-color: transparent;
   -webkit-user-select: none; user-select: none; }
 .mantis-cursor[hidden] { display: none; }
-.mantis-cursor.mantis-docked { position: fixed; }      /* at rest: bottom right of the window, whatever the scroll */
+.mantis-cursor.mantis-docked { position: fixed; }      /* at rest: top left of the window, whatever the scroll */
 .mantis-cursor svg { display: block; overflow: visible; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .35)); }
 .mantis-cursor svg path { fill: var(--mantis-green); stroke: #fff; stroke-width: 1; stroke-linejoin: round;
   paint-order: stroke; }                               /* the thin white edge keeps the arrow readable over video */
@@ -71,7 +77,9 @@
 .mantis-cursor .mantis-hit { position: absolute; left: -14px; top: -12px; width: 48px; height: 46px; border-radius: 14px; }
 .mantis-cursor.mantis-int { cursor: pointer; }
 .mantis-cursor.mantis-int:hover svg { transform: scale(1.18); transition: transform .18s; }
-.mantis-cursor.mantis-int:focus { outline: none; }
+/* no ring round the arrow, in flight either: an input that steps aside for a control under it hands the focus back to
+   the cursor that opened it, and the cursor is then on its way out (only the name tag at rest shows the focus) */
+.mantis-cursor:focus { outline: none; }
 .mantis-cursor.mantis-int:focus-visible .mantis-flag { outline: 2px solid var(--mantis-ink); outline-offset: 2px; }
 .mantis-cursor.mantis-hot { opacity: 1 !important; }
 .mantis-flag { position: absolute; left: 13px; top: 17px; white-space: nowrap; font: 600 11px/1.8 var(--mantis-font);
@@ -97,6 +105,10 @@
 @keyframes mantis-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.09); } }
 .mantis-cursor.mantis-wave svg { animation: mantis-wave .9s ease-in-out 1; }
 @keyframes mantis-wave { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-14deg); } 55% { transform: rotate(10deg); } }
+/* once per page load (cursor.js): a glide in from just off the top left edge, easing in and out. The translate
+   property adds to the transform that holds the cursor at rest, and runs on the compositor. */
+.mantis-cursor.mantis-enter { animation: mantis-enter .8s cubic-bezier(.45, 0, .25, 1) 1 both; }
+@keyframes mantis-enter { from { translate: -64px -62px; opacity: 0; } 35% { opacity: 1; } to { translate: 0 0; opacity: 1; } }
 .mantis-ring { position: absolute; border: 2.5px solid var(--mantis-green); border-radius: 50%; opacity: 0;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, .7), inset 0 0 0 1px rgba(255, 255, 255, .7);
   animation: mantis-ring 1s ease-out 2; }
@@ -141,21 +153,31 @@
 
 /* ---------------------------------------------------------------- the input at the cursor */
 
-/* At most as tall as the part of the window that can be seen above it (with a phone's keyboard up, that is not much):
-   the list of exchanges gives up its height first, so the header, the examples and the field stay on screen. */
-.mantis-chat { position: fixed; right: max(12px, env(safe-area-inset-right, 0px));
-  bottom: calc(76px + var(--mantis-lift) + var(--mantis-kb)); width: min(360px, calc(100vw - 24px)); z-index: 2147482700; box-sizing: border-box; display: none;
-  max-height: calc(var(--mantis-vh, 100vh) - 88px - var(--mantis-lift)); flex-direction: column;
+/* Right under the resting cursor in the top left corner, with its tail pointing up at the arrow. At most as tall as the
+   part of the window that can be seen, less the ledger's button in the bottom left corner (with an on-screen keyboard
+   up, that is not much): the list of exchanges gives up its height first, so the header, the examples and the field
+   stay on screen. On a phone it opens at the bottom instead (below). */
+.mantis-chat { position: fixed; left: max(12px, env(safe-area-inset-left, 0px)); top: calc(var(--mantis-dock-y, 6px) + 46px);
+  width: min(360px, calc(100vw - 24px)); z-index: 2147482700; box-sizing: border-box; display: none;
+  max-height: calc(var(--mantis-vh, 100vh) - var(--mantis-dock-y, 6px) - 46px - 60px - var(--mantis-lift)); flex-direction: column;
   background: var(--mantis-bg); color: var(--mantis-ink); border: 1px solid var(--mantis-line); border-radius: 14px;
   box-shadow: var(--mantis-shadow); padding: 8px; font: 400 14px/1.45 var(--mantis-font); text-align: left; }
 .mantis-chat.mantis-open { display: flex; }
 .mantis-chat > * { flex: none; }
 .mantis-chat > .mantis-log { flex: 0 1 auto; min-height: 0; }
 .mantis-chat *, .mantis-ledger * { box-sizing: border-box; }
-/* the tail points down at the resting cursor */
-.mantis-chat::after { content: ""; position: absolute; bottom: -6px; left: var(--mantis-tail, 70%); width: 10px;
-  height: 10px; background: inherit; border-right: 1px solid var(--mantis-line); border-bottom: 1px solid var(--mantis-line);
+/* the tail points up at the resting cursor */
+.mantis-chat::after { content: ""; position: absolute; top: -6px; left: var(--mantis-tail, 14px); width: 10px;
+  height: 10px; background: inherit; border-left: 1px solid var(--mantis-line); border-top: 1px solid var(--mantis-line);
   transform: rotate(45deg); }
+/* A phone: the input opens at the bottom of the window, right above an on-screen keyboard and above the ledger's
+   button and the connection chip that share the bottom edge, where a thumb reaches the field. However full it gets it
+   ends below the resting cursor at the top (52px down), and there is no tail: the cursor is far away. */
+@media (max-width: 640px) {
+  .mantis-chat { left: auto; right: max(12px, env(safe-area-inset-right, 0px)); top: auto;
+    bottom: calc(76px + var(--mantis-lift) + var(--mantis-kb)); max-height: calc(var(--mantis-vh, 100vh) - 128px - var(--mantis-lift)); }
+  .mantis-chat::after { display: none; }
+}
 /* the header: whose input this is, and how fast the last answer came */
 .mantis-chat .mantis-head { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 6px; padding: 1px 4px 6px;
   border-bottom: 1px solid var(--mantis-line); }
@@ -283,13 +305,13 @@
   height: auto; margin: 0; padding: 7px 11px; font: 600 12.5px/1.3 var(--mantis-font); color: var(--mantis-ink);
   background: var(--mantis-bg); border: 1px solid var(--mantis-line); border-radius: 99px; cursor: pointer;
   box-shadow: 0 2px 10px rgba(0, 0, 0, .12); text-align: left; }
-/* never as far as the resting cursor on the same edge: the name gives way first, the counts stay */
-.mantis-ledger.mantis-float button.mantis-ledger-head { max-width: min(calc(100vw - 190px), calc(var(--mantis-dock-x, 100vw) - 40px)); }
+/* never as far as the connection chip on a phone's bottom edge: the name gives way first, the counts stay */
+.mantis-ledger.mantis-float button.mantis-ledger-head { max-width: calc(100vw - 190px); }
 .mantis-ledger button.mantis-ledger-head:focus-visible { outline: 2px solid var(--mantis-green); outline-offset: 2px; }
 .mantis-ledger-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .mantis-ledger-title .mantis-short { display: none; }
 .mantis-ledger-title.mantis-squeezed { display: none; }
-@media (max-width: 480px) {            /* a phone: the button shares the bottom edge with the cursor, so a shorter name */
+@media (max-width: 480px) {            /* a phone: the button shares the bottom edge with the connection chip, so a shorter name */
   .mantis-ledger.mantis-float .mantis-ledger-title .mantis-long { display: none; }
   .mantis-ledger.mantis-float .mantis-ledger-title .mantis-short { display: inline; }
 }
@@ -303,6 +325,12 @@
 .mantis-ledger-body { display: flex; flex-direction: column; width: 100%; margin: 0 0 8px; padding: 10px 12px;
   background: var(--mantis-bg); border: 1px solid var(--mantis-line); border-radius: 12px; box-shadow: var(--mantis-shadow);
   max-height: min(56vh, 460px); overflow: hidden; }
+/* The input opens in the same left column, from the top: the open list stops short of it, so both can be open at once.
+   Never shorter than 160px: then they would lie on top of each other, and opening one folds the other (agent.js). */
+@media (min-width: 641px) {
+  .mantis-ledger.mantis-float .mantis-ledger-body {
+    max-height: max(160px, min(56vh, 460px, calc(var(--mantis-vh, 100vh) - var(--mantis-chat-b, 0px) - 76px - var(--mantis-lift)))); }
+}
 .mantis-ledger-body[hidden] { display: none; }
 /* what the guard is, in a line, above the list; the list scrolls between it and the foot */
 .mantis-guard-line { flex: none; margin: 0 0 8px; padding: 0 0 8px; border-bottom: 1px solid var(--mantis-line);
@@ -334,7 +362,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .mantis-cursor, .mantis-bubble, .mantis-chev { transition: none; }
-  .mantis-cursor.mantis-breathe svg, .mantis-cursor.mantis-wave svg, .mantis-dots b,
+  .mantis-cursor.mantis-enter, .mantis-cursor.mantis-breathe svg, .mantis-cursor.mantis-wave svg, .mantis-dots b,
   .mantis-chat button.mantis-mic[aria-pressed="true"] { animation: none; }
   .mantis-cursor.mantis-busy::before { animation: none; opacity: .18; }   /* thinking: a still halo instead of a pulse */
   .mantis-dots b { opacity: 1; }

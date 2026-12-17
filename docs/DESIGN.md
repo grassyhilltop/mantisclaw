@@ -97,7 +97,7 @@ the GPU server, and shows the three numbers beside the page's own timings so the
 Mantis.cursor.show(label)            // the labelled arrow, after tiny-ai's "bring your own AI" cursor
 Mantis.cursor.moveTo(target, {note}) // -> Promise   target: Element or {x, y} in document coordinates
 Mantis.cursor.say(text, {tone})      // speech bubble at the cursor; tone: "error" | "thinking" | "note"
-Mantis.cursor.dock()                 // back to its resting place
+Mantis.cursor.dock()                 // back to its resting place: the top left corner of the window
 Mantis.cursor.on("aim", fn)          // the cursor is about to land on a control (the input steps aside)
 Mantis.chat.open() / .close()        // tap the cursor: a small input with a microphone button (Web Speech API)
 Mantis.agent.handle(text)            // one turn: link.chat -> for each allowed action: cursor.moveTo, actions.run
@@ -110,6 +110,11 @@ Mantis.agent.exportLedger()          // the ledger as JSON ("Copy as JSON" in th
 Mantis.agent.speed                   // the last turn: model, tokens a second, server time, round trip, GPU, guard
 Mantis.agent.on("start"|"end"|"queued"|"mode", fn)
 ```
+
+The cursor rests in the top left corner of the window, just above the MantisClaw card's title at the top of the page,
+and stays there (position: fixed) as the page scrolls. A tap on it, or `/`, opens the input right under it; on a phone
+(640 px wide or less) the input opens at the bottom, above the on-screen keyboard. Once per page load the cursor glides
+in from just off the top-left edge (0.8 s, a CSS animation; none with reduced motion), so a newcomer sees it is alive.
 
 Also exported: `Mantis.actions.check(name, args)` (the page's own copy of the guard's rules, run before every action,
 whoever asked for it), `Mantis.link.open()` / `.close()` (the connect panel), and for the tests `Mantis.agent.match`,

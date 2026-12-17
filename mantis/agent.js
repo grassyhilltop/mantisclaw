@@ -532,7 +532,7 @@
     headBtn.setAttribute("aria-expanded", String(isOpen));
     if (isOpen) scrollEl.scrollTop = scrollEl.scrollHeight;
   }
-  /* On a narrow window the button keeps clear of the resting cursor (mantis.css): its name then gives way to the
+  /* On a narrow window the button keeps clear of the connection chip (mantis.css): its name then gives way to the
      counts, and is left out rather than cut to "A\u2026". */
   function fitTitle() {
     if (!root) return;

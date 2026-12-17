@@ -313,7 +313,7 @@
 .mantis-link-chip[data-state="busy"] .mantis-link-dot, .mantis-link-chip[data-state="ask"] .mantis-link-dot { background: var(--warn, #b45309); }
 .mantis-link-chip[data-state="lost"] .mantis-link-dot { background: var(--bad, #b91c1c); }
 .mantis-link-panel { position: fixed; top: 48px; right: 12px; z-index: 2147482000; width: min(420px, calc(100vw - 24px)); overflow: auto;
-  max-height: calc(var(--mantis-vh, 100vh) - 124px - var(--mantis-lift, 0px));   /* ends above the agent's resting cursor (cursor.js sets these) */
+  max-height: calc(var(--mantis-vh, 100vh) - 108px - var(--mantis-lift, 0px));   /* ends above the ledger's button, bottom left (cursor.js sets these) */
   background: var(--card, #fff); color: var(--ink, #1a1a1a); border: 1px solid var(--line, #e5e2db); border-radius: 12px; box-shadow: 0 10px 40px rgba(0,0,0,.22);
   padding: 14px; display: grid; gap: 10px; font: 14px/1.45 var(--f-body, system-ui, sans-serif); }
 .mantis-link-panel[hidden] { display: none; }
@@ -343,10 +343,11 @@
 .mantis-link-ask b { overflow-wrap: anywhere; }
 .mantis-link-alt { border-top: 1px dashed var(--line, #e5e2db); padding-top: 10px; display: grid; gap: 8px; }
 .mantis-link-alt p b { color: var(--ink, #1a1a1a); }
-/* a narrow window: the chip moves to the bottom edge, and the panel rests above the ledger's button and the resting
-   cursor that share that edge (as the agent's input does), so its last row (Disconnect, a message) can always be reached */
+/* a narrow window: the chip moves to the bottom edge, and the panel rests above the ledger's button and the chip that
+   share that edge (as the agent's input does), so its last row (Disconnect, a message) can always be reached; however
+   tall, it ends below the agent's resting cursor at the top left */
 @media (max-width: 640px) { .mantis-link-chip { top: auto; bottom: 10px; }
-  .mantis-link-panel { top: auto; bottom: calc(76px + var(--mantis-lift, 0px) + var(--mantis-kb, 0px)); max-height: calc(var(--mantis-vh, 100vh) - 88px - var(--mantis-lift, 0px)); } }`;
+  .mantis-link-panel { top: auto; bottom: calc(76px + var(--mantis-lift, 0px) + var(--mantis-kb, 0px)); max-height: calc(var(--mantis-vh, 100vh) - 128px - var(--mantis-lift, 0px)); } }`;
   const h = (tag, attrs, ...kids) => {
     const e = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs || {})) { if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v); }
@@ -443,7 +444,7 @@
       const i = st.info || {}, det = i.detector, pol = i.policy || {};
       const talk = () => { close(); try { if (Mantis.chat && typeof Mantis.chat.open === 'function') Mantis.chat.open(); } catch (e) { console.error(e); } };
       body.append(
-        h('p', {}, 'Connected to ', h('b', { text: st.url }), '. To talk to the agent, tap the green Mantis cursor at the bottom right, or press /. ' +
+        h('p', {}, 'Connected to ', h('b', { text: st.url }), '. To talk to the agent, tap the green Mantis cursor at the top left, or press /. ' +
           'It can only press this page’s own controls.'),
         h('div', { class: 'mantis-link-row' }, h('button', { type: 'button', class: 'mantis-link-go', id: 'mantisLinkTalk', text: 'Talk to it', onclick: talk })),
         h('dl', { class: 'mantis-link-info', id: 'mantisLinkInfo' },

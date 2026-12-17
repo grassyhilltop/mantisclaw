@@ -408,12 +408,24 @@
 
   /* ---------------- open and close ---------------- */
 
-  function aimTail() {                  // the little tail under the input points at the cursor's arrow
+  function aimTail() {                  // the little tail on top of the input points up at the cursor's arrow
     const c = Mantis.cursor;
     if (!panel || !isOpen || !c || !c.dockSpot) return;
     const r = panel.getBoundingClientRect();
     panel.style.setProperty("--mantis-tail", Math.max(14, Math.min(c.dockSpot().x + 3 - r.left, r.width - 26)) + "px");
   }
+  /* Where the open input ends, for the ledger that opens below it in the same left column (mantis.css). Only while it
+     hangs from the top: on a phone it sits at the bottom, and there opening one folds the other. */
+  let chatB = -1;
+  function room() {
+    let b = 0;
+    if (panel && isOpen) {
+      const r = panel.getBoundingClientRect();
+      if (r.height > 0 && r.top < (window.innerHeight || 0) / 3) b = Math.round(r.bottom);
+    }
+    if (b !== chatB) { chatB = b; document.documentElement.style.setProperty("--mantis-chat-b", b + "px"); }
+  }
+  const roomWatch = window.ResizeObserver ? new ResizeObserver(() => room()) : null;
   function open() {
     build();
     wire();
@@ -437,6 +449,8 @@
     paintLink();
     paintLog();
     aimTail();
+    room();
+    if (roomWatch) roomWatch.observe(panel);
     aside = false;
     reopen = false;
     /* the open ledger would lie under this input in a narrow window: it folds away (its button stays) */
@@ -453,6 +467,8 @@
     stopListening();
     clearInterval(pollTimer);
     panel.classList.remove("mantis-open");
+    if (roomWatch) roomWatch.unobserve(panel);
+    room();
     const c = Mantis.cursor;
     if (panel.contains(document.activeElement)) {
       /* the focus goes back to what opened the input (the cursor, a button), not to the top of the page */
@@ -481,7 +497,7 @@
       open();
     }
   });
-  window.addEventListener("resize", aimTail);
+  window.addEventListener("resize", () => { aimTail(); room(); });
 
   /* The cursor is about to land on a control that lies under this input: the input steps aside so the control can be
      seen changing, and comes back when the cursor is home again (not on a touch screen, where coming back would also

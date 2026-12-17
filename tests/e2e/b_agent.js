@@ -143,6 +143,18 @@ async function ask(page, text, how) {
   return lastTurn(page);
 }
 const docked = (page) => page.waitForFunction(() => Mantis.cursor.state().docked && Mantis.cursor.state().interactive && !Mantis.cursor.state().flying, null, { timeout: 20000 });
+/* the glide in on load (a CSS animation, 0.8 s) is over: the cursor's boxes are where it rests */
+const entered = (page) => page.waitForFunction(() => !document.querySelector("#mantisLayer .mantis-cursor.mantis-enter"), null, { timeout: 10000 });
+/* Where the cursor is on every frame from the moment the page starts (put in before the page loads). */
+const TRACK = () => {
+  window.__track = [];
+  const t0 = performance.now();
+  (function sample() {
+    const c = document.querySelector("#mantisLayer .mantis-cursor");
+    if (c && !c.hidden) { const r = c.getBoundingClientRect(); window.__track.push({ t: performance.now() - t0, x: r.left, y: r.top, o: +getComputedStyle(c).opacity }); }
+    if (performance.now() - t0 < 6000) requestAnimationFrame(sample);
+  })();
+};
 function watchArrivals(page) {
   return page.evaluate(() => {
     window.__arrivals = [];
@@ -200,8 +212,8 @@ async function main() {
     await page.goto(PAGE);
     await page.waitForFunction(() => window.Mantis && Mantis.cursor && Mantis.cursor.state().docked && !Mantis.cursor.state().flying, null, { timeout: 15000 });
     let s = await page.evaluate(() => Object.assign(Mantis.cursor.state(), { w: innerWidth, h: innerHeight, flag: document.querySelector(".mantis-flag").textContent }));
-    check("the cursor is on the page, at rest at the bottom right, labelled 'Mantis \u00b7 not connected' while nothing can answer",
-          s.shown && s.docked && s.flag === "Mantis \u00b7 not connected" && s.x > s.w * 0.75 && s.y > s.h * 0.85 && s.y < s.h, s);
+    check("the cursor is on the page, at rest in the top left corner, labelled 'Mantis \u00b7 not connected' while nothing can answer",
+          s.shown && s.docked && s.flag === "Mantis \u00b7 not connected" && s.x >= 0 && s.x < s.w * 0.25 && s.y >= 0 && s.y < s.h * 0.15, s);
     await sleep(10000);                                           // it used to fade to 0.6 after 9 s at rest, and its name with it
     s = await page.evaluate(() => getComputedStyle(document.querySelector(".mantis-cursor")).opacity);
     check("at rest the cursor and its name tag stay fully visible (white on green keeps its contrast)", s === "1", s);
@@ -230,11 +242,11 @@ async function main() {
     let o = await page.evaluate(() => {
       const p = document.getElementById("mantisChat"), r = p.getBoundingClientRect(), c = Mantis.cursor.state();
       return { open: Mantis.chat.isOpen, visible: r.width > 0 && r.height > 0, focus: document.activeElement.className,
-               near: Math.abs(r.bottom - (c.y - scrollY)) < 40 && r.left < c.x - scrollX && r.right > c.x - scrollX,
+               near: r.top > c.y - scrollY && r.top - (c.y - scrollY) < 60 && r.left < c.x - scrollX && r.right > c.x - scrollX,
                send: !!p.querySelector("button.mantis-send"), field: !!p.querySelector("input.mantis-input"),
                mic: !!p.querySelector("button.mantis-mic") };
     });
-    check("a click on the resting cursor opens a small input right at the cursor (field, microphone, send)",
+    check("a click on the resting cursor opens a small input right under it (field, microphone, send)",
           onCursor && o.open && o.visible && o.near && o.send && o.field && o.mic && /mantis-input/.test(o.focus), o);
 
     /* ---------- the example chips ---------- */
@@ -651,32 +663,32 @@ async function main() {
     check("the last few exchanges stay in view above the input (three at most)", list.n === 3 && list.last === "go home", list);
 
     await docked(page).catch(() => {});
-    s = await page.evaluate(() => Object.assign(Mantis.cursor.state(), { w: innerWidth, h: innerHeight, sy: scrollY }));
-    check("afterwards the cursor goes back to its corner by itself and takes taps again", s.docked && s.interactive && s.y - s.sy > s.h * 0.85, s);
+    s = await page.evaluate(() => Object.assign(Mantis.cursor.state(), { w: innerWidth, h: innerHeight, sx: scrollX, sy: scrollY }));
+    check("afterwards the cursor goes back to its corner by itself and takes taps again", s.docked && s.interactive && s.x - s.sx < s.w * 0.25 && s.y - s.sy < s.h * 0.15, s);
 
     /* ---------- the input steps aside when the control is under it ---------- */
     await page.evaluate(() => { window.scrollTo(0, 0); Mantis.agent.openLedger(false); Mantis.chat.open(); });
     await sleep(200);
-    const under = await page.evaluate(() => {                    // the View menu is on screen already, and the input lies over it
-      const a = document.getElementById("mantisChat").getBoundingClientRect(), el = document.getElementById("dvView"), b = el.getBoundingClientRect();
+    const under = await page.evaluate(() => {                    // the Depth switch is on screen already, and the input lies over it
+      const a = document.getElementById("mantisChat").getBoundingClientRect(), el = document.getElementById("dvDepth"), b = el.getBoundingClientRect();
       const top = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
       return { over: a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top, covered: !!top && !!top.closest("#mantisChat"), onScreen: b.top > 60 && b.bottom < innerHeight - 60 };
     });
     n0 = (await arrivals(page)).length;
-    turn = await ask(page, "view from above");
-    arr = (await arrivals(page)).slice(n0);
-    const landed = arr.find((a) => a.id === "dvView");
-    await page.waitForFunction(() => Mantis.cursor.state().docked && !Mantis.cursor.state().flying, null, { timeout: 20000 }).catch(() => {});
-    await sleep(300);
-    const back = await page.evaluate(() => ({ open: Mantis.chat.isOpen, focus: document.activeElement.className, view: document.getElementById("dvView").value }));
-    check("a control that lies under the open input: the input steps aside before the cursor lands, so the control is seen changing, and comes back when the cursor is home",
-          under.over && under.covered && under.onScreen && !!landed && landed.inside && landed.chatOpen === false && landed.uncovered === true && back.view === "top" &&
-          back.open === true && /mantis-input/.test(back.focus), [under, landed, back]);
-    n0 = (await arrivals(page)).length;
     turn = await ask(page, "set depth off");
     arr = (await arrivals(page)).slice(n0);
-    const stayed = arr.find((a) => a.id === "dvDepth");
-    check("a control that is not under the input: the input stays open", !!stayed && stayed.chatOpen === true && stayed.uncovered === true, stayed);
+    const landed = arr.find((a) => a.id === "dvDepth");
+    await page.waitForFunction(() => Mantis.cursor.state().docked && !Mantis.cursor.state().flying, null, { timeout: 20000 }).catch(() => {});
+    await sleep(300);
+    const back = await page.evaluate(() => ({ open: Mantis.chat.isOpen, focus: document.activeElement.className, depth: document.getElementById("dvDepth").checked }));
+    check("a control that lies under the open input: the input steps aside before the cursor lands, so the control is seen changing, and comes back when the cursor is home",
+          under.over && under.covered && under.onScreen && !!landed && landed.inside && landed.chatOpen === false && landed.uncovered === true && back.depth === false &&
+          back.open === true && /mantis-input/.test(back.focus), [under, landed, back]);
+    n0 = (await arrivals(page)).length;
+    turn = await ask(page, "view from above");
+    arr = (await arrivals(page)).slice(n0);
+    const stayed = arr.find((a) => a.id === "dvView");
+    check("a control that is not under the input: the input stays open", !!stayed && stayed.chatOpen === true && stayed.uncovered === true && stayed.inside, stayed);
 
     /* ---------- the open ledger steps aside in the same way ---------- */
     await docked(page).catch(() => {});
@@ -870,6 +882,9 @@ async function main() {
     /* ====================== errors, said plainly at the cursor ====================== */
     await page.evaluate(([u, k]) => Mantis.link._set(u, k), ["http://127.0.0.1:" + DEAD_PORT, token]);
     turn = await ask(page, "set depth off");
+    /* the input had stepped aside for the Depth switch, which lies under it: opening it again brings the cursor home,
+       and a cursor in flight speaks when it lands */
+    await page.waitForFunction(() => !Mantis.cursor.state().flying && !!Mantis.cursor.state().saying, null, { timeout: 5000 }).catch(() => {});
     let err = turn.entries.find((e) => e.kind === "error");
     bub = await page.evaluate(() => ({ text: Mantis.cursor.state().saying, cls: (document.querySelector("#mantisLayer .mantis-bubble") || {}).className || "", depth: document.getElementById("dvDepth").checked, busy: Mantis.cursor.state().busy }));
     check("a server that cannot be reached: a plain message at the cursor and in the ledger, nothing pressed, no 'thinking' left behind",
@@ -1014,10 +1029,19 @@ async function main() {
 
     /* ====================== reduced motion ====================== */
     const rctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
+    await rctx.addInitScript(TRACK);
     const rpage = await rctx.newPage();
     rpage.on("pageerror", (e) => pageErrors.push(e.message));
     await rpage.goto(PAGE + "#u=" + SERVER + "&k=" + token);
     await rpage.waitForFunction(() => window.Mantis && Mantis.link.status.connected && Mantis.cursor.state().docked, null, { timeout: 15000 });
+    await sleep(1500);
+    const calm = await rpage.evaluate(() => {
+      const f = window.__track, s = Mantis.cursor.state(), xs = f.map((q) => q.x), ys = f.map((q) => q.y);
+      return { frames: f.length, spread: Math.round(Math.max(...xs) - Math.min(...xs) + Math.max(...ys) - Math.min(...ys)), first: f[0], x: s.x - scrollX, y: s.y - scrollY,
+               anim: getComputedStyle(Mantis.cursor.el).animationName, focus: document.activeElement === document.body };
+    });
+    check("with reduced motion the cursor does not move on load: from its first frame it is at rest in the top left corner (no glide), and it takes no focus",
+          calm.frames >= 5 && calm.spread < 1 && calm.first.o === 1 && Math.abs(calm.first.x - calm.x) < 1 && Math.abs(calm.first.y - calm.y) < 1 && calm.y < 60 && calm.anim === "none" && calm.focus, calm);
     const quick = await rpage.evaluate(async () => {
       const anim = getComputedStyle(Mantis.cursor.el.querySelector("svg")).animationName;   // at rest it would be breathing
       Mantis.cursor.busy(true);
@@ -1036,21 +1060,36 @@ async function main() {
 
     /* ====================== a laptop-sized window: 1440 x 860 ====================== */
     const dctx = await browser.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 2 });
+    await dctx.addInitScript(TRACK);
     const dpage = await dctx.newPage();
     dpage.on("pageerror", (e) => pageErrors.push(e.message));
     await dpage.goto(PAGE + "#u=" + SERVER + "&k=" + token);
     await dpage.waitForFunction(() => window.Mantis && Mantis.link.status.connected && Mantis.cursor.state().docked && !Mantis.cursor.state().flying, null, { timeout: 15000 });
+    await entered(dpage);
+    await sleep(1500);
+    const alive = await dpage.evaluate(() => {
+      const f = window.__track, s = Mantis.cursor.state(), x = s.x - scrollX, y = s.y - scrollY;
+      const home = (q) => Math.abs(q.x - x) < 0.5 && Math.abs(q.y - y) < 0.5;
+      const i = f.findIndex(home), after = f.slice(i);
+      return { frames: f.length, first: f[0], rest: { x: x, y: y }, ms: i > 0 ? Math.round(f[i].t - f[0].t) : null, still: i > 0 && after.every(home),
+               moved: f.slice(0, Math.max(0, i)).filter((q) => !home(q)).length, interactive: s.interactive, focus: document.activeElement === document.body };
+    });
+    check("on load, once, a sign of life: the cursor glides in from just off the top left edge to its resting place in under a second, then stays still; it takes no focus",
+          alive.frames >= 10 && alive.first.x < alive.rest.x - 30 && alive.first.y < alive.rest.y - 30 && alive.first.o < 0.5 && alive.moved >= 3 &&
+          alive.ms > 300 && alive.ms < 1000 && alive.still && alive.interactive && alive.focus, alive);
     let bx = await dpage.evaluate(BOXES);
-    check("1440 x 860, at rest: only the cursor (bottom right corner) and the ledger's button (bottom left corner) are on the page, and both are small",
-          bx.chat === null && bx.body === null && bx.cursor.l > bx.w - 190 && bx.cursor.t > bx.h - 80 && bx.head.r < 240 && bx.head.t > bx.h - 60 && bx.head.h < 44, bx);
+    check("1440 x 860, at rest: only the cursor (top left corner) and the ledger's button (bottom left corner) are on the page, and both are small",
+          bx.chat === null && bx.body === null && bx.cursor.l >= 0 && bx.cursor.r < 240 && bx.cursor.t >= 0 && bx.cursor.b < 60 && bx.head.r < 240 && bx.head.t > bx.h - 60 && bx.head.h < 44, bx);
     await ask(dpage, "set depth off");
     await ask(dpage, 'call open_url({"url":"evil"})');
     await dpage.evaluate(() => { Mantis.chat.open(); Mantis.agent.openLedger(); });
+    await docked(dpage).catch(() => {});                          // the cursor goes home from the control it pressed
     await sleep(250);
     bx = await dpage.evaluate(BOXES);
     const chipsFit = await dpage.evaluate(() => { const pr2 = document.getElementById("mantisChat").getBoundingClientRect(); return [...document.querySelectorAll("#mantisChat .mantis-chip")].every((b) => { const q = b.getBoundingClientRect(); return q.left >= pr2.left && q.right <= pr2.right && q.height >= 22; }); });
-    check("1440 x 860, input and ledger both open: each keeps to its corner (under 400 px wide, the middle 600 px of the window stay clear) and they do not touch",
-          !!bx.chat && !!bx.body && bx.chat.w <= 372 && bx.body.w <= 392 && bx.chat.l - bx.body.r >= 600 && bx.chat.t > 0 && bx.body.t > 0 && apart(bx.chat, bx.body) && chipsFit, bx);
+    check("1440 x 860, input and ledger both open: the input under the cursor (top left), the ledger above its button (bottom left), each under 400 px wide (the rest of the window stays clear), and none of the four touches another",
+          !!bx.chat && !!bx.body && bx.chat.w <= 372 && bx.body.w <= 392 && bx.chat.r < 400 && bx.body.r < 400 && bx.chat.t > bx.cursor.b && bx.chat.t - bx.cursor.b < 20 &&
+          bx.body.t > 0 && bx.body.b <= bx.head.t && apart(bx.chat, bx.body) && apart(bx.chat, bx.cursor) && apart(bx.chat, bx.head) && apart(bx.body, bx.cursor) && chipsFit, bx);
     await shot(dpage, "dev-1440.png");
     await dctx.close();
 
@@ -1060,9 +1099,11 @@ async function main() {
     ppage.on("pageerror", (e) => pageErrors.push(e.message));
     await ppage.goto(PAGE + "#u=" + SERVER + "&k=" + token);
     await ppage.waitForFunction(() => window.Mantis && Mantis.link.status.connected && Mantis.cursor.state().docked && !Mantis.cursor.state().flying, null, { timeout: 15000 });
+    await entered(ppage);
     bx = await ppage.evaluate(BOXES);
-    check("390 x 844, at rest: the cursor and the ledger's button share the bottom edge without touching",
-          bx.chat === null && bx.body === null && apart(bx.cursor, bx.head) && bx.cursor.r <= bx.w && bx.head.l >= 0 && bx.head.h < 48 && bx.cursor.t > bx.h - 80, bx);
+    check("390 x 844, at rest: the cursor in the top left corner and the ledger's button in the bottom left, apart",
+          bx.chat === null && bx.body === null && apart(bx.cursor, bx.head) && bx.cursor.l >= 0 && bx.cursor.r <= bx.w / 2 && bx.cursor.t >= 0 && bx.cursor.b < 60 &&
+          bx.head.l >= 0 && bx.head.h < 48 && bx.head.t > bx.h - 80, bx);
     t = await tip(ppage);
     await ppage.touchscreen.tap(t.x + 6, t.y + 8);
     await ppage.waitForFunction(() => Mantis.chat.isOpen, null, { timeout: 5000 }).catch(() => {});
@@ -1116,8 +1157,8 @@ async function main() {
     await ppage.locator(".mantis-ledger-head").tap();
     await sleep(200);
     const led = await ppage.evaluate(BOXES);
-    check("390 x 844 with the page's connection chip in the bottom right corner: the cursor and the ledger's button rest above it, nothing overlaps, and the open ledger fits the window",
-          !!bx.chip && apart(bx.cursor, bx.chip) && apart(bx.head, bx.chip) && apart(bx.cursor, bx.head) && bx.cursor.b <= bx.chip.t && bx.head.b <= bx.chip.t &&
+    check("390 x 844 with the page's connection chip in the bottom right corner: the ledger's button rests above it, the cursor stays at the top, nothing overlaps, and the open ledger fits the window",
+          !!bx.chip && apart(bx.cursor, bx.chip) && apart(bx.head, bx.chip) && apart(bx.cursor, bx.head) && bx.cursor.b < 60 && bx.head.b <= bx.chip.t &&
           !!led.body && led.body.l >= 0 && led.body.r <= led.w && led.body.t >= 0 && apart(led.body, led.chip), [bx, led]);
     await shot(ppage, "dev-phone-ledger.png");
     await ppage.evaluate(() => Mantis.chat.open());

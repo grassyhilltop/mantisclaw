@@ -189,7 +189,7 @@ async function main() {
   });
   check('card: first thing on the page, and compact', !!s && s.first && s.top < 80 && s.h < 260, s && [s.top, s.h]);
   check('card: says what this is, and how to talk to it', !!s && /Nemotron 3\.5 Bolt/.test(s.text) && /Colab T4 GPU/.test(s.text) && /only press this page’s controls/.test(s.text) && /guard refuses everything else/.test(s.text) &&
-    /tap the green Mantis cursor at the bottom right, or press \//.test(s.text), s && s.text.slice(0, 300));
+    /tap the green Mantis cursor at the top left, or press \//.test(s.text), s && s.text.slice(0, 300));
   check('card: never calls the guard a sandbox', !!s && !/sandbox/i.test(s.text));
   check('card: "Start a Colab GPU" is a button like the other two (none outweighs the others)', !!s && !!s.colab && s.colab[0] === 'BUTTON' && s.colab[1] === 'Start a Colab GPU' &&
     (await ev(() => ['mantisIntroColab', 'mantisIntroLocal', 'mantisIntroPractice'].map(id => getComputedStyle(document.getElementById(id)).backgroundColor)).then(c => c.every(x => x === c[0]))), s && s.colab);
@@ -216,7 +216,7 @@ async function main() {
     s.open && s.colab && /paid runtime/.test(s.text) && /Runtime > Run all/.test(s.text) && /About two minutes later, step 4 prints a link back to this page/.test(s.text) && /READY/.test(s.text) && /keeps running below it/.test(s.text) &&
     /Keep the notebook’s tab open/.test(s.text) && !/last cell/.test(s.text) && s.href === NOTEBOOK && s.target === '_blank' && /noopener/.test(s.rel), s);
   check('panel: a Colab GPU, the link from step 4 is enough: click it, click Connect, "That is all", nothing to copy or paste',
-    /click it: this page opens and asks to connect to your server\. Click Connect\. That is all: the link carries the address and the token, so there is nothing to copy or paste\./.test(s.step), s.step);
+    /[Cc]lick (it|the link)[^:]*: this page opens and asks to connect to your server\. Click Connect\. That is all: the link carries the address and the token, so there is nothing to copy or paste\./.test(s.step), s.step);
   await ev(() => Mantis.link.close());
   await page.click('#mantisIntroLocal');
   s = await ev(() => { const p = document.getElementById('mantisLinkPanel'), t = document.getElementById('mantisLinkTabLocal');

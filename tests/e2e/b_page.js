@@ -104,6 +104,20 @@ const BOXES = () => {
            head: box(document.querySelector(".mantis-ledger-head")), body: box(document.querySelector(".mantis-ledger-body")),
            chat: box(document.getElementById("mantisChat")), chip: box(document.getElementById("mantisLinkChip")), panel: box(document.getElementById("mantisLinkPanel")) };
 };
+/* The resting cursor at the top of the page, beside what it must leave clear: the card's title, text and buttons, the
+   connection chip and the page's heading. "tap" adds the invisible pad round the arrow that takes taps. */
+const TOP_OF_PAGE = () => {
+  const box = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return r.width && r.height ? { l: r.left, r: r.right, t: r.top, b: r.bottom } : null; };
+  const c = document.querySelector(".mantis-cursor"), svg = box(c.querySelector("svg")), flag = box(c.querySelector(".mantis-flag")), hit = box(c.querySelector(".mantis-hit"));
+  const seen = { l: Math.min(svg.l, flag.l), r: Math.max(svg.r, flag.r), t: Math.min(svg.t, flag.t), b: Math.max(svg.b, flag.b) };
+  const q = (sel) => box(document.querySelector(sel));
+  return { w: innerWidth, h: innerHeight, scrollY: scrollY, docked: Mantis.cursor.state().docked, cursor: seen,
+           tap: { l: Math.min(seen.l, hit.l), r: Math.max(seen.r, hit.r), t: Math.min(seen.t, hit.t), b: Math.max(seen.b, hit.b) },
+           leave: { title: q("#mantisIntroHead"), text: q("#mantisIntro p"), colab: q("#mantisIntroColab"), local: q("#mantisIntroLocal"),
+                    practice: q("#mantisIntroPractice"), chip: q("#mantisLinkChip"), heading: q("header h1") } };
+};
+const restsClear = (tp) => tp.docked && tp.scrollY === 0 && tp.cursor.l >= 0 && tp.cursor.t >= 0 && tp.cursor.r <= tp.w / 2 && tp.cursor.b <= tp.h / 2 &&
+  ["title", "text", "colab", "local", "practice", "chip", "heading"].every((k) => !!tp.leave[k] && apart(tp.tap, tp.leave[k]));
 /* The page's own controls whose middle lies under one of our pieces, at several places down the page. */
 const COVERED = async () => {
   const ours = "#mantisLayer, #mantisChat, .mantis-ledger";
@@ -135,6 +149,7 @@ async function open(browser, opts, errors) {
   await page.goto(PAGE, { waitUntil: "domcontentloaded", timeout: 120000 });
   await page.waitForFunction(() => window.Mantis && Mantis.actions && Mantis.link && Mantis.cursor && Mantis.chat && Mantis.agent &&
                                    Mantis.cursor.state().docked && !Mantis.cursor.state().flying, null, { timeout: 120000 });
+  await page.waitForFunction(() => !document.querySelector("#mantisLayer .mantis-cursor.mantis-enter"), null, { timeout: 10000 });   // the glide in on load is over
   await sleep(1500);                                              // the page goes on laying itself out for a moment
   return { ctx: ctx, page: page };
 }
@@ -160,9 +175,12 @@ async function main() {
     let bx = await page.evaluate(BOXES);
     const area = (b) => (b.r - b.l) * (b.b - b.t);
     const share = (area(bx.cursor) + area(bx.head)) / (bx.w * bx.h);
-    check("real page, 1440 x 860, at rest: the cursor sits in the bottom right corner and the ledger's button in the bottom left, together under 1% of the window",
-          bx.chat === null && bx.body === null && bx.cursor.l > bx.w - 190 && bx.cursor.t > bx.h - 80 && bx.head.r < 240 && bx.head.t > bx.h - 60 && share < 0.01 &&
+    check("real page, 1440 x 860, at rest: the cursor sits in the top left corner and the ledger's button in the bottom left, together under 1% of the window",
+          bx.chat === null && bx.body === null && bx.cursor.l >= 0 && bx.cursor.l < 30 && bx.cursor.t >= 0 && bx.cursor.b < 60 && bx.head.r < 240 && bx.head.t > bx.h - 60 && share < 0.01 &&
           (!bx.chip || (apart(bx.cursor, bx.chip) && apart(bx.head, bx.chip))), [bx, share]);
+    let tp = await page.evaluate(TOP_OF_PAGE);
+    check("real page, 1440 x 860, top of the page: the resting cursor is in the top left quarter of the window, above the MantisClaw card, and covers none of the card's title, text or buttons, the connection chip or the page's heading",
+          restsClear(tp) && tp.cursor.b <= tp.leave.title.t && tp.cursor.b <= tp.leave.colab.t, tp);
     let cov = await page.evaluate(COVERED);
     check("real page, 1440 x 860, at rest: none of the page's controls at the top of the page lies under the cursor or the ledger's button, and down the whole page under 5% do (" +
           cov.covered.length + " of " + cov.controls + " controls seen at " + cov.places + " places; a little scrolling frees any of them)",
@@ -170,8 +188,8 @@ async function main() {
 
     let st = await page.evaluate(() => ({ card: document.getElementById("mantisIntro").textContent.replace(/\s+/g, " "), flag: document.querySelector(".mantis-flag .mantis-name").textContent,
                                            opacity: getComputedStyle(document.querySelector(".mantis-cursor")).opacity }));
-    check("real page, at rest: the card says how to talk to the agent (the green Mantis cursor at the bottom right, or /), and the cursor says 'not connected', at full opacity, until something can answer",
-          /tap the green Mantis cursor at the bottom right, or press \/\./.test(st.card) && st.flag === "Mantis \u00b7 not connected" && st.opacity === "1", st);
+    check("real page, at rest: the card says how to talk to the agent (the green Mantis cursor at the top left, or /), and the cursor says 'not connected', at full opacity, until something can answer",
+          /tap the green Mantis cursor at the top left, or press \/\./.test(st.card) && !/bottom right/.test(st.card) && st.flag === "Mantis \u00b7 not connected" && st.opacity === "1", st);
     await page.evaluate(() => Mantis.chat.open());
     await sleep(300);
     st = await page.evaluate(() => {
@@ -197,7 +215,7 @@ async function main() {
     check("real page: the connect panel, opened with no earlier choice, shows 'A Colab GPU' first and selected, then 'This computer'",
           st.tabs.join("|") === "A Colab GPU*|This computer", st.tabs);
     check("real page: the Colab tab says the link from the notebook is enough (click it, click Connect, 'That is all', nothing to copy or paste), and the address and token fields come after it, marked as only needed if the link will not open in this browser",
-          /click it: this page opens and asks to connect to your server\. Click Connect\. That is all: .*nothing to copy or paste/.test(st.step) &&
+          /[Cc]lick (it|the link)[^:]*: this page opens and asks to connect to your server\. Click Connect\. That is all: .*nothing to copy or paste/.test(st.step) &&
           /^Optional: only if the link will not open in this browser/.test(st.alt) && /paste the address and the token that step 4 prints under the link/.test(st.alt) && st.fieldsAfter, st);
     await page.keyboard.press("Escape");
     await page.evaluate(() => { if (Mantis.link.close) Mantis.link.close(); });
@@ -339,16 +357,27 @@ async function main() {
     await sleep(400);
     bx = await page.evaluate(BOXES);
     st = await page.evaluate(() => { const p = document.getElementById("mantisLinkPanel"); return { scrolls: p.scrollHeight > p.clientHeight }; });
-    check("real page, 720 x 430 (200% zoom): the connect panel ends above the resting cursor, so its name tag covers none of the panel's buttons; the panel scrolls instead",
-          !!bx.panel && apart(bx.panel, bx.cursor) && bx.panel.t >= 0 && st.scrolls, [bx, st]);
+    check("real page, 720 x 430 (200% zoom): the connect panel (top right) keeps clear of the resting cursor (top left) and ends above the ledger's button; the panel scrolls instead",
+          !!bx.panel && apart(bx.panel, bx.cursor) && apart(bx.panel, bx.head) && bx.panel.t >= 0 && bx.panel.b <= bx.h && st.scrolls, [bx, st]);
     await ctx.close();
 
     /* ====================== 390 x 844 ====================== */
     ({ ctx, page } = await open(browser, { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true }, errors));
     bx = await page.evaluate(BOXES);
-    check("real page, 390 x 844, at rest: the page's connection chip, the cursor and the ledger's button share the bottom edge and none touches another; nothing widens the page",
-          !!bx.chip && apart(bx.cursor, bx.chip) && apart(bx.head, bx.chip) && apart(bx.cursor, bx.head) && bx.cursor.r <= bx.w && bx.head.l >= 0 &&
-          !(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)), bx);
+    check("real page, 390 x 844, at rest: the cursor in the top left corner; the page's connection chip and the ledger's button share the bottom edge; none touches another; nothing widens the page",
+          !!bx.chip && apart(bx.cursor, bx.chip) && apart(bx.head, bx.chip) && apart(bx.cursor, bx.head) && bx.cursor.r <= bx.w && bx.cursor.b < 60 && bx.head.l >= 0 &&
+          bx.head.t > bx.h - 120 && bx.chip.t > bx.h - 80 && !(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)), bx);
+    tp = await page.evaluate(TOP_OF_PAGE);
+    check("real page, 390 x 844, top of the page: the resting cursor is in the top left quarter of the window, above the MantisClaw card, and covers none of the card's title, text or buttons, the connection chip or the page's heading",
+          restsClear(tp) && tp.cursor.b <= tp.leave.title.t, tp);
+    await page.evaluate(() => Mantis.link.open("colab"));        // the tallest tab
+    await sleep(400);
+    bx = await page.evaluate(BOXES);
+    st = await page.evaluate(() => { const p = document.getElementById("mantisLinkPanel"); return { scrolls: p.scrollHeight > p.clientHeight }; });
+    check("real page, 390 x 844: the connect panel at its tallest ends below the resting cursor at the top and above the ledger's button and the chip at the bottom; it scrolls instead",
+          !!bx.panel && apart(bx.panel, bx.cursor) && apart(bx.panel, bx.head) && apart(bx.panel, bx.chip) && bx.panel.t > bx.cursor.b && st.scrolls, [bx, st]);
+    await page.evaluate(() => Mantis.link.close());
+    await sleep(200);
     cov = await page.evaluate(COVERED);
     check("real page, 390 x 844, at rest: none of the page's controls at the top of the page lies under the cursor or the ledger's button, and down the whole page under 5% do (" +
           cov.covered.length + " of " + cov.controls + " controls seen at " + cov.places + " places; a little scrolling frees any of them)",

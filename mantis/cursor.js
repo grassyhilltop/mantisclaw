@@ -1,9 +1,12 @@
 /* MantisClaw: the agent's cursor.
 
    A labelled arrow that flies to the control the agent is about to press, pulses a ring where it lands and can say a
-   line in a speech bubble. It rests in the bottom right corner of the window; a tap on it there opens the input
-   (chat.js). The look and the motion follow the "bring your own AI" cursor of the tiny-ai lessons: the same arrow and
-   name tag, a flight that bows like a hand moving (a quadratic Bezier) and eases in and out, a ring on arrival.
+   line in a speech bubble. It rests in the top left corner of the window, just above the page's title at the top of
+   the page, and stays in that corner as the page scrolls; a tap on it there opens the input (chat.js). Once per page
+   load it glides in from just off the top left edge (0.8 s, and not at all with reduced motion), so a newcomer sees
+   that it is alive. The look and the motion follow the "bring your own AI" cursor of the tiny-ai lessons: the same
+   arrow and name tag, a flight that bows like a hand moving (a quadratic Bezier) and eases in and out, a ring on
+   arrival.
 
      Mantis.cursor.show(label)             make it visible; the first time it glides in to its resting place
      Mantis.cursor.moveTo(target, {note})  -> Promise<boolean>, resolved on arrival (false if another move took over).
@@ -29,6 +32,8 @@
   const LABEL = NAME + " \u00b7 AI";
   const ARROW = "M2 1l14 9.5-6.2 1.3L13 20l-3.4 1.4-3.2-8.2L2 17z";
   const HOLD_MS = 25000;         // left out on the page with nobody driving it: go back to the resting place
+  const DOCK_X = 16, DOCK_Y = 6;  // the resting place: the arrow's tip, in window pixels from the top left corner
+  const LEDGER_BODY = ".mantis-ledger.mantis-float .mantis-ledger-body";   // the open ledger (agent.js), a bubble at rest keeps clear
   const motionQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
   const reduced = () => !!(motionQuery && motionQuery.matches);
 
@@ -138,7 +143,8 @@
     cursor.classList.toggle("mantis-flip", !docked && pos.x + 13 + flagWidth() > window.scrollX + vw() - 10);
   }
   /* Something else of this page's may already sit in the bottom right corner: on a narrow window the connection chip
-     of link.js does. Then everything of ours along the bottom edge rests above it (mantis.css reads --mantis-lift). */
+     of link.js does. Then everything of ours along the bottom edge (the ledger's button, the input on a phone) rests
+     above it (mantis.css reads --mantis-lift). */
   let lifted = -1;
   function lift() {
     let up = 0;
@@ -151,10 +157,12 @@
     if (up !== lifted) { lifted = up; document.documentElement.style.setProperty("--mantis-lift", up + "px"); }
     return up;
   }
-  /* The resting place, in viewport pixels: bottom right, far enough in for the name tag and its dots. */
+  /* The resting place, in viewport pixels: the top left corner, where people look first and where the page's title
+     is. The name tag hangs to the right of the arrow, so nothing of the cursor is cut off at any width; an on-screen
+     keyboard comes up from the bottom and never reaches it. */
   function dockSpot() {
     ensure();
-    return { x: Math.max(16, vw() - flagWidth() - 13 - 30), y: Math.max(16, vh() - keyboard() - 58 - lift()) };
+    return { x: DOCK_X, y: DOCK_Y };
   }
   function docPos() {
     return docked ? { x: pos.x + window.scrollX, y: pos.y + window.scrollY } : { x: pos.x, y: pos.y };
@@ -181,11 +189,13 @@
     at = null;
     wake();
     setInteractive(false);
+    cursor.classList.remove("mantis-enter");         // a flight in the first second: the glide in must not offset it
     killBubble();                                    // a bubble belongs to where the cursor was
     if (docked) undock();
     let to = aim();
     let fx = pos.x, fy = pos.y;
-    if (!placed) { fx = to.x + 120; fy = to.y + 160; placed = true; }   // first appearance: arrive from below
+    /* a first appearance that is not at the resting place (show() handles that one): from just off the top left edge */
+    if (!placed) { fx = window.scrollX - 48; fy = window.scrollY - 56; placed = true; }
     const dx = to.x - fx, dy = to.y - fy, dist = Math.sqrt(dx * dx + dy * dy) || 1;
     if (ms == null) ms = Math.min(2100, Math.max(560, 380 + dist * 0.85));
     if (reduced()) ms = 0;
@@ -245,11 +255,12 @@
     return { x: r.cx + Math.min(30, r.width / 4), y: r.cy + Math.min(18, r.height / 4) };
   }
   /* The lowest a control spanning left..right may reach in the window and still be seen. Along the bottom edge sit
-     things of ours that stay put while the page scrolls: the ledger's button, the connection chip on a narrow window
-     and the resting cursor. A control under one of them is not on screen: the person could not see it change. */
+     things of ours that stay put while the page scrolls: the ledger's button and the connection chip on a narrow
+     window. A control under one of them is not on screen: the person could not see it change. (The resting cursor is
+     at the top: TOP below keeps controls clear of it.) */
   function floorFor(left, right) {
-    const h = vh(), s = dockSpot();
-    const boxes = [{ left: s.x - 16, right: s.x + 17 + flagWidth(), top: s.y - 14 }];
+    const h = vh(), boxes = [];
+    lift();
     document.querySelectorAll(".mantis-ledger.mantis-float .mantis-ledger-head, #mantisLinkChip, [data-mantis-corner]").forEach((e) => {
       const r = e.getBoundingClientRect();
       if (r.width > 0 && r.height > 0 && r.top > h / 2) boxes.push(r);
@@ -258,12 +269,14 @@
     boxes.forEach((b) => { if (b.left < right && b.right > left) y = Math.min(y, b.top - 8); });
     return y;
   }
-  /* Scroll the control into view if it is not comfortably on screen; resolves once the page has stopped moving. */
+  /* Scroll the control into view if it is not comfortably on screen; resolves once the page has stopped moving. A
+     control higher than TOP would lie under the resting cursor's name tag, or right against the window's edge. */
+  const TOP = DOCK_Y + 54;
   function intoView(el) {
     const r = el.getBoundingClientRect();
     const w = vw(), low = floorFor(r.left, r.right);
-    const off = r.height < low - 60 ? (r.top < 60 || r.bottom > low)
-                                    : (r.top + r.height / 2 < 60 || r.top + r.height / 2 > low);
+    const off = r.height < low - TOP ? (r.top < TOP || r.bottom > low)
+                                     : (r.top + r.height / 2 < TOP || r.top + r.height / 2 > low);
     if (!off && r.right > 0 && r.left < w) return Promise.resolve();
     el.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center", inline: "nearest" });
     return new Promise((resolve) => {
@@ -297,9 +310,20 @@
     }
     cursor.hidden = false;
     shown = true;
-    if (!placed) dock();                             // glide in from the corner
+    if (!placed) { placed = true; dock({ instant: true }); enter(); }   // at rest at once, and a short glide to show it
     else { wake(); if (docked && !anim) place(); }
     return api;
+  }
+  /* Once per page load, a sign of life: the cursor glides in from just off the window's top left edge to its resting
+     place and stops (0.8 s). It is already at rest underneath, so it takes a tap at once and nothing waits for it. A
+     CSS animation of the translate property (mantis.css), which runs smoothly even while the page is busy loading its
+     models. Not at all with reduced motion. */
+  function enter() {
+    if (!cursor || reduced()) return;
+    cursor.classList.add("mantis-enter");
+    const off = () => { if (cursor) cursor.classList.remove("mantis-enter"); };
+    cursor.addEventListener("animationend", (e) => { if (e.animationName === "mantis-enter") off(); }, { once: true });
+    setTimeout(off, 1500);                           // no animation events in a hidden tab
   }
   function hide() {
     if (!cursor) return api;
@@ -342,8 +366,11 @@
   function place() {                                 // sit exactly on the resting place (after a resize, say)
     pos = dockSpot();
     apply();
-    /* where the resting cursor begins, for the ledger's button on the same edge (mantis.css keeps it short of this) */
-    document.documentElement.style.setProperty("--mantis-dock-x", Math.round(pos.x) + "px");
+    lift();
+    /* where the resting cursor is, for the input that opens under it (mantis.css) */
+    const root = document.documentElement.style;
+    root.setProperty("--mantis-dock-x", Math.round(pos.x) + "px");
+    root.setProperty("--mantis-dock-y", Math.round(pos.y) + "px");
   }
   function dock(opts) {
     ensure();
@@ -404,12 +431,16 @@
     if (need > 0) b.style.width = Math.ceil(need + padL + padR + 2) + "px";
   }
   /* Above the speaker with the tail pointing down at it, as in a comic strip. Only an edge of the window overrules
-     that, and then in order of least surprise: below, then to a side. All in viewport pixels. */
-  function placeBubble(box, bw, bh) {
+     that, and then in order of least surprise: below, then to a side. All in viewport pixels. A place that would lie
+     over one of the boxes in avoid (the input, when it is open away from the resting cursor, or the open ledger) is
+     passed over, unless every place within the edges is: then the one that covers least of them. */
+  function placeBubble(box, bw, bh, avoid) {
     const M = 16, GAP = 13;
     const vt = M, vb = vh() - keyboard() - M, vl = M, vr = vw() - M;
     const clampX = (x) => Math.max(vl, Math.min(x, vr - bw - 12));   // the close button hangs 9px outside the corner
     const clampY = (y) => Math.max(vt, Math.min(y, vb - bh));
+    const over = (x, y) => (avoid || []).reduce((n, a) =>
+      n + Math.max(0, Math.min(x + bw, a.r) - Math.max(x, a.l)) * Math.max(0, Math.min(y + bh, a.b) - Math.max(y, a.t)), 0);
     const mid = box.l + 6 - bw / 2;
     const cands = [
       { side: "above", x: mid, y: box.t - GAP - bh, fits: box.t - GAP - bh >= vt },
@@ -417,8 +448,13 @@
       { side: "right", x: box.r + GAP, y: box.t - 8, fits: box.r + GAP + bw <= vr },
       { side: "left", x: box.l - GAP - bw, y: box.t - 8, fits: box.l - GAP - bw >= vl },
     ];
-    let pick = null;
-    for (let i = 0; i < cands.length; i++) if (cands[i].fits) { pick = cands[i]; break; }
+    /* the first place that fits and is clear; if every one that fits lies over something, the one that covers least */
+    let pick = null, least = Infinity;
+    for (let i = 0; i < cands.length && least > 0; i++) {
+      if (!cands[i].fits) continue;
+      const n = over(clampX(cands[i].x), clampY(cands[i].y));
+      if (n < least) { least = n; pick = cands[i]; }
+    }
     if (!pick) pick = cands[0];                      // nothing fits (a tiny window): above, clamped
     pick.x = clampX(pick.x);
     pick.y = clampY(pick.y);
@@ -433,21 +469,29 @@
     const tip = viewPos(), fw = flagWidth(), flipped = cursor.classList.contains("mantis-flip");
     let box = { l: flipped ? tip.x - 9 - fw : tip.x, t: tip.y, r: flipped ? tip.x + 20 : tip.x + 13 + fw, b: tip.y + 38 };
     let joined = false;
+    const avoid = [];
     /* out on the page: around the control it points at too, so the words do not hide the control they are about */
     const r0 = !docked && at && at.isConnected ? at.getBoundingClientRect() : null;
     if (r0 && r0.width > 0 && r0.height > 0 && r0.height < 160 && r0.width < 520)
       box = { l: Math.min(box.l, r0.left), t: Math.min(box.t, r0.top), r: Math.max(box.r, r0.right), b: Math.max(box.b, r0.bottom) };
     if (docked) {
-      /* at rest the input may be open right above the cursor: speak from above the pair, not over the input */
+      /* At rest the input may be open right under the cursor: speak from beside the pair, not over the input. On a
+         phone the input opens at the bottom of the window instead, far from the cursor: there it is only kept clear. */
       document.querySelectorAll("[data-mantis-avoid]").forEach((el) => {
         const r = el.getBoundingClientRect();
         if (!r.width || !r.height) return;
+        if (r.top > box.b + 60) { avoid.push({ l: r.left - 6, t: r.top - 6, r: r.right + 6, b: r.bottom + 6 }); return; }
         box = { l: Math.min(box.l, r.left), t: Math.min(box.t, r.top), r: Math.max(box.r, r.right), b: Math.max(box.b, r.bottom) };
         joined = true;
       });
+      /* the open ledger rises from the bottom left corner into the same left column: only kept clear */
+      document.querySelectorAll(LEDGER_BODY).forEach((el) => {
+        const r = el.getBoundingClientRect();
+        if (r.width && r.height) avoid.push({ l: r.left - 6, t: r.top - 6, r: r.right + 6, b: r.bottom + 6 });
+      });
     }
     const bw = b.offsetWidth, bh = b.offsetHeight;
-    const p = placeBubble(box, bw, bh);
+    const p = placeBubble(box, bw, bh, avoid);
     b.classList.remove("mantis-above", "mantis-below", "mantis-left", "mantis-right");
     b.classList.toggle("mantis-fixed", docked);
     b.style.left = (docked ? p.x : p.x + window.scrollX) + "px";
@@ -500,9 +544,9 @@
     layer.appendChild(b);
     tighten(b);
     seatBubble(b);
-    /* the input above the resting cursor grows as its list fills: keep the bubble clear of it */
+    /* the input at the resting cursor grows as its list fills, and the ledger may open below it: keep the bubble clear */
     if (docked && window.ResizeObserver) {
-      const avoid = document.querySelectorAll("[data-mantis-avoid]");
+      const avoid = document.querySelectorAll("[data-mantis-avoid], " + LEDGER_BODY);
       if (avoid.length) {
         bubbleWatch = new ResizeObserver(() => { if (bubble === b && docked && !anim) seatBubble(b); });
         avoid.forEach((el) => bubbleWatch.observe(el));
@@ -538,8 +582,9 @@
     const v = window.visualViewport, root = document.documentElement.style;
     root.setProperty("--mantis-kb", keyboard() + "px");
     root.setProperty("--mantis-vh", Math.round(v && Math.abs(v.scale - 1) <= 0.01 ? v.height : vh()) + "px");
+    lift();
     if (cursor && docked && !anim) place();
-    else { lift(); orientFlag(); }
+    else orientFlag();
   }
   window.addEventListener("resize", settle);
   if (window.visualViewport) {
