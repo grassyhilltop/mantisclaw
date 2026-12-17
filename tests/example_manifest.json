@@ -1,0 +1,8 @@
+{"version": 1, "page": "example", "actions": [
+  {"name": "set_person_detection", "description": "Turn person detection on or off", "params": {"on": {"type": "boolean"}}},
+  {"name": "set_depth", "description": "Turn the depth map on or off", "params": {"on": {"type": "boolean"}}},
+  {"name": "set_confidence", "description": "Set the detection confidence threshold", "params": {"value": {"type": "number", "min": 0.05, "max": 0.95}}},
+  {"name": "set_max_people", "description": "How many people to track", "params": {"count": {"type": "number", "min": 1, "max": 6, "integer": true}}},
+  {"name": "arm_command", "description": "Send the robot arm a command", "params": {"command": {"type": "enum", "values": ["look_around", "pick_up", "home"]}, "target": {"type": "string", "optional": true}}},
+  {"name": "open_url", "description": "A page should never offer this; the policy refuses it anyway", "params": {"url": {"type": "string"}}}
+]}

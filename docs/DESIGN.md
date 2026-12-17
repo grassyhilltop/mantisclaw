@@ -1,0 +1,137 @@
+# MantisClaw design and interface contract
+
+MantisClaw is the Fast Eyes camera-perception page plus an agent you can talk to. The agent can only press the page's
+own controls: the page publishes a list of actions (its *manifest*), a language model picks from that list, and a guard
+refuses anything that is not on it. The model runs on your own machine or on a Colab GPU that you start from a notebook.
+
+```
+ browser: MantisClaw page (GitHub Pages)                    your machine or a Colab GPU
+ ┌──────────────────────────────────────────┐   HTTPS +    ┌─────────────────────────────────────────┐
+ │ Fast Eyes (camera, detectors, world, arm)│   bearer     │ server/mantis_server.py                 │
+ │ mantis/actions.js  manifest + executor   │ ───────────► │  /mantis/chat    words -> page actions  │
+ │ mantis/link.js     connect, server calls │   token      │  guard (C++)     allowlist per call     │
+ │ mantis/remote.js   cloud detector overlay│ ◄─────────── │  /mantis/detect  YOLO on the GPU        │
+ │ mantis/cursor.js   the agent's cursor    │              │  /mantis/look    vision model on a frame│
+ │ mantis/chat.js     type or speak         │              │  Ollama: NVIDIA Nemotron 3.5 Bolt       │
+ │ mantis/agent.js    one turn, ledger      │              └─────────────────────────────────────────┘
+ └──────────────────────────────────────────┘
+```
+
+## The page
+
+`index.html` is Fast Eyes' `index.html` (copied from fast-eyes commit `4af5891`) with three additions: a
+`<base href="/fast-eyes/">` so that every model, mesh, media file and module still loads from the Fast Eyes site on the
+same origin (nothing heavy is copied here), the MantisClaw stylesheet, and the MantisClaw scripts loaded by absolute
+path (`/mantisclaw/mantis/*.js`). Because of the base tag, in-page `#anchor` links are handled by a small click handler.
+
+Everything MantisClaw adds lives under one global, `window.Mantis`.
+
+### mantis/actions.js
+
+```js
+Mantis.actions.manifest()            // -> {version: 1, page: "fast-eyes", actions: [Action]}
+Mantis.actions.run(name, args)       // -> Promise<{ok: boolean, detail: string, target: Element|null}>
+Mantis.actions.targetFor(name, args) // -> Element|null   the control the cursor should fly to
+Mantis.actions.state()               // -> small JSON object (under 1,500 characters when stringified)
+Mantis.actions.frame(maxWidth = 512) // -> Promise<string|null>   base64 JPEG (no data: prefix) of the current frame
+```
+
+An `Action` is `{name, description, group, params}`; `params` maps a parameter name to one of
+
+```js
+{type: "boolean"}
+{type: "number", min, max, integer?: true}
+{type: "enum", values: ["a", "b"]}
+{type: "string"}                      // short plain words only: letters, digits, space, '-' and '_', at most 40
+```
+
+each optionally with `description` and `optional: true`. Action names are `snake_case` verbs such as
+`set_depth`, `set_confidence`, `find_things`, `arm_skill`. `run` checks the name and arguments itself with the same
+rules as the guard (unknown action, unknown or missing argument, wrong type, out of range: refuse with
+`ok: false`) and then operates the real control the way a person would: set `.checked` / `.value` and dispatch
+`input` and `change`, or click the button. It never calls `eval`, never navigates, never opens links.
+`state()` reports what the model needs to act sensibly: which source is running, each toggle, the confidence, the
+current frame rate, counts of what is detected right now by class, people count, world view and arm status.
+
+The first vocabulary covers: start, pause and stop the camera; objects, depth, hands, mirror, text reading on or off;
+confidence; open-vocabulary "find these things"; the world view and its people style, view and labels; the stop zone;
+and the simulated arm's skills (`pick_up`, `look_at`, `put_down`, `find`, `look_around`, `go_home`, `stop`, ...).
+Real arm motion stays behind Fast Eyes' own two-click arming, which a script cannot perform: the agent cannot arm.
+Screen sharing needs a real click and is not an action.
+
+### mantis/link.js
+
+```js
+Mantis.link.status                   // {mode: "none"|"local"|"colab", url, connected: boolean, info: object|null}
+Mantis.link.connect(url, token)      // -> Promise<info>   GET /health, then GET /mantis/info with the token
+Mantis.link.disconnect()
+Mantis.link.chat({text, history, image_b64})   // -> Promise<{reply, actions, denied, timing}>  adds manifest and state
+Mantis.link.detect(jpegBlob, conf)   // -> Promise<{detections, ms, model, backend}>
+Mantis.link.look(image_b64, question)// -> Promise<{answer, ms, model}>
+Mantis.link.on("change", fn)
+```
+
+A link from the notebook looks like `https://grassyhilltop.github.io/mantisclaw/#u=<server url>&k=<token>`. The
+fragment never reaches a web server. The page reads it, removes it from the address bar, shows the address it is about
+to use and waits for one click before connecting. The token is kept in `sessionStorage` only.
+
+The connect panel offers two ways to get a server: **This computer** (the commands to start Ollama and the server on
+`http://127.0.0.1:8765`) and **A Colab GPU** (opens
+`https://colab.research.google.com/github/grassyhilltop/mantisclaw/blob/main/colab/mantisclaw_colab.ipynb`).
+
+### mantis/remote.js
+
+```js
+Mantis.remote.set(on)                // start or stop sending frames to /mantis/detect
+Mantis.remote.stats()                // {fps, round_trip_ms, infer_ms, sent, model, backend}
+```
+
+Draws the server's boxes on its own overlay canvas above the video, in a different colour and labelled as coming from
+the GPU server, and shows the three numbers beside the page's own timings so the two can be compared.
+
+### mantis/cursor.js, mantis/chat.js, mantis/agent.js
+
+```js
+Mantis.cursor.show(label)            // the labelled arrow, after tiny-ai's "bring your own AI" cursor
+Mantis.cursor.moveTo(target, {note}) // -> Promise   target: Element or {x, y} in document coordinates
+Mantis.cursor.say(text)              // speech bubble at the cursor
+Mantis.cursor.dock()
+Mantis.chat.open() / .close()        // tap the cursor: a small input with a microphone button (Web Speech API)
+Mantis.agent.handle(text)            // one turn: link.chat -> for each allowed action: cursor.moveTo, actions.run
+Mantis.agent.ledger                  // [{t, kind: "did"|"refused"|"said"|"error", name, args, rule, reason, detail}]
+```
+
+Every turn is written to the ledger, and the ledger is visible on the page: what the agent did, and what was refused
+and by which rule.
+
+## The server
+
+`server/mantis_server.py` (standard library; `ultralytics` only for the detector). Every route except `/health` needs
+`Authorization: Bearer <token>`. Browser origins allowed: the origins in `policy/mantis_policy.json` and `localhost`.
+
+| Route | In | Out |
+|---|---|---|
+| `GET /health` | | `{ok, name}` |
+| `GET /mantis/info` | | `{gpu, model, model_capabilities, vision_model, detector, guard, policy, stats}` |
+| `POST /mantis/chat` | `{text, manifest, state, history?, image_b64?}` | `{reply, actions: [{name, args, rule, reason}], denied: [...], timing}` |
+| `POST /mantis/detect?conf=0.25` | JPEG bytes | `{detections: [{label, conf, box: [x, y, w, h], keypoints?}], ms: {decode, infer, server}, model, backend}` (fractions of the frame) |
+| `POST /mantis/look` | `{image_b64, question}` | `{answer, ms, model}` |
+
+For tests, `MANTIS_FAKE_LLM=1` answers `/mantis/chat` from keywords and `MANTIS_FAKE_DETECT=1` returns one fixed box,
+so the whole page can be exercised with no model and no GPU.
+
+## The guard
+
+`guard/mantis_guard.cpp` (C++17, no dependencies) with the same rules in `guard/guard.py`; `tests/test_guard.py` checks
+they agree. Rules G1 to G9 are listed at the top of the C++ file. `policy/mantis_policy.json` holds the part no page
+can widen: at most 4 actions a turn, free text of at most 40 plain characters, and words that are never allowed in an
+action name (`url`, `navigate`, `download`, `shell`, `delete`, `login`, `pay`, ...).
+
+## Two ways to run the agent
+
+* **Controller** (works everywhere, including a free Colab T4): the server asks the model for tool calls and the guard
+  filters them. The model has no shell, no browser and no network tool. This is an allowlist, not a kernel sandbox.
+* **NemoClaw agent** (where Docker runs): an OpenClaw agent inside an NVIDIA OpenShell sandbox reaches the same actions
+  through the server's MCP endpoint, attached with `nemoclaw <sandbox> mcp add`. OpenShell then enforces at the network
+  layer that this MCP server is the only thing the agent can reach. A Colab VM cannot host this sandbox
+  (`nemoclaw/README.md`), so in that layout Colab serves the model and the sandbox runs on another machine.

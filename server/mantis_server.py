@@ -1,0 +1,377 @@
+"""MantisClaw server: the small service a MantisClaw page talks to, on a Colab GPU or on your own machine.
+
+    python3 server/mantis_server.py --token-file /content/mantis_token --model nemotron-3.5-bolt:e4b
+
+It does three jobs, all behind one bearer token:
+
+  POST /mantis/chat    words in, page actions out. The language model (served by Ollama) may only pick from the
+                       actions the page sent in its manifest; every pick goes through the guard (guard/) before it is
+                       returned, and refused picks come back with the rule that refused them.
+  POST /mantis/detect  one JPEG frame in, detections out, from a YOLO model on this machine's GPU.
+  POST /mantis/look    one JPEG frame and a question in, a short answer out, from a vision-capable model.
+  GET  /mantis/info    what is running here: GPU, models, guard backend, policy.
+  GET  /health         liveness only; needs no token and says nothing else.
+
+The model never gets a shell, a browser or a network tool here: its only outputs are text and allowlisted actions.
+Standard library only, plus `ultralytics` for /mantis/detect when a detector is asked for.
+
+Environment for tests: MANTIS_FAKE_LLM=1 answers /mantis/chat from keywords (no model needed);
+MANTIS_FAKE_DETECT=1 answers /mantis/detect with one fixed box.
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import hmac
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "guard"))
+from guard import Guard  # noqa: E402
+
+VERSION = "0.1.0"
+ap = argparse.ArgumentParser()
+ap.add_argument("--listen", default="127.0.0.1:8765")
+ap.add_argument("--token-file", required=True, help="file holding the bearer token (24+ characters, mode 600)")
+ap.add_argument("--ollama", default="http://127.0.0.1:11434")
+ap.add_argument("--model", default="nemotron-3.5-bolt:e2b", help="Ollama tag for /mantis/chat")
+ap.add_argument("--vision-model", default="", help="Ollama tag for /mantis/look (default: --model if it accepts images)")
+ap.add_argument("--num-ctx", type=int, default=8192)
+ap.add_argument("--detector", default="none", help="none, or an Ultralytics model name such as yolo26n.pt")
+ap.add_argument("--detector-backend", default="auto", choices=["auto", "torch", "tensorrt"])
+ap.add_argument("--policy", default=os.path.join(ROOT, "policy", "mantis_policy.json"))
+ap.add_argument("--origins", default="", help="extra allowed page origins, comma separated")
+A = ap.parse_args()
+
+TOKEN = open(A.token_file).read().strip()
+if len(TOKEN) < 24:
+    sys.exit("token too short (need 24+ characters)")
+POLICY = json.load(open(A.policy))
+ORIGINS = set(POLICY.get("page_origins", [])) | {o for o in A.origins.split(",") if o}
+LOCAL_ORIGIN = re.compile(r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$")
+GUARD = Guard()
+FAKE_LLM = os.environ.get("MANTIS_FAKE_LLM") == "1"
+FAKE_DETECT = os.environ.get("MANTIS_FAKE_DETECT") == "1"
+MAX_BODY = 8 * 1024 * 1024
+STATS = {"chat": 0, "detect": 0, "look": 0, "denied": 0, "started": time.time(), "last_request": time.time()}
+
+SYSTEM = """You are Mantis, the controller of a live camera-perception page. You act ONLY by calling the tools you are \
+given; each tool is one control on the page. Rules:
+- If the request maps to a tool, call it (several calls are fine when the user asks for several things).
+- If no tool can do what is asked, do not call anything: say in one short sentence that it is outside what you can do here.
+- Never invent tools, links, files or settings. Use the current page state below to decide.
+- Keep any reply to one short sentence. Do not explain the tools."""
+
+
+def log(*a):
+    print(time.strftime("%H:%M:%S"), *a, file=sys.stderr, flush=True)
+
+
+def ollama(path, body=None, timeout=600):
+    req = urllib.request.Request(A.ollama + path, json.dumps(body).encode() if body is not None else None,
+                                 {"Content-Type": "application/json"})
+    return json.load(urllib.request.urlopen(req, timeout=timeout))
+
+
+def gpu_info():
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.used,memory.total", "--format=csv,noheader"],
+                             capture_output=True, text=True, timeout=10).stdout.strip()
+        return out or None
+    except Exception:
+        return None
+
+
+_caps = {}
+
+
+def model_caps(tag):
+    if tag not in _caps:
+        try:
+            _caps[tag] = ollama("/api/show", {"model": tag}, timeout=30).get("capabilities", [])
+        except Exception:
+            _caps[tag] = []
+    return _caps[tag]
+
+
+def tools_from_manifest(manifest):
+    """The page's actions as tool definitions. The model sees exactly these and nothing else."""
+    tools = []
+    for a in manifest.get("actions", []):
+        props, required = {}, []
+        for pname, spec in (a.get("params") or {}).items():
+            t = spec.get("type")
+            if t == "boolean":
+                p = {"type": "boolean"}
+            elif t == "number":
+                p = {"type": "integer" if spec.get("integer") else "number"}
+                for k_src, k_dst in (("min", "minimum"), ("max", "maximum")):
+                    if k_src in spec:
+                        p[k_dst] = spec[k_src]
+            elif t == "enum":
+                p = {"type": "string", "enum": list(spec.get("values", []))}
+            else:
+                p = {"type": "string"}
+            if spec.get("description"):
+                p["description"] = spec["description"]
+            props[pname] = p
+            if not spec.get("optional"):
+                required.append(pname)
+        tools.append({"type": "function", "function": {"name": a["name"], "description": a.get("description", ""),
+                                                       "parameters": {"type": "object", "properties": props, "required": required}}})
+    return tools
+
+
+def fake_llm(text, manifest):
+    """Keyword matcher for tests: picks actions whose name words appear in the text; 'off'/'stop' means false."""
+    words = set(re.findall(r"[a-z0-9]+", text.lower()))
+    calls = []
+    for a in manifest.get("actions", []):
+        keys = [w for w in re.findall(r"[a-z0-9]+", a["name"].lower()) if w not in ("set", "toggle", "run", "do")]
+        if keys and all(k in words for k in keys):
+            args = {}
+            for pname, spec in (a.get("params") or {}).items():
+                t = spec.get("type")
+                if t == "boolean":
+                    args[pname] = not (words & {"off", "stop", "disable", "hide"})
+                elif t == "number":
+                    nums = re.findall(r"-?\d+(?:\.\d+)?", text)
+                    if nums:
+                        args[pname] = float(nums[0])
+                elif t == "enum":
+                    hit = [v for v in spec.get("values", []) if v.lower().replace("_", " ") in text.lower()]
+                    if hit:
+                        args[pname] = hit[0]
+            calls.append({"name": a["name"], "args": args})
+    m = re.search(r"call (\w+)\((.*)\)", text)          # "call open_url({...})" lets a test propose any call
+    if m:
+        try:
+            calls.append({"name": m.group(1), "args": json.loads(m.group(2) or "{}")})
+        except ValueError:
+            pass
+    return ("ok" if calls else "That is outside what I can do here."), calls, {"model": "fake"}
+
+
+def chat(req):
+    text = str(req.get("text", ""))[:2000]
+    manifest = req.get("manifest") or {"actions": []}
+    state = req.get("state") or {}
+    t0 = time.time()
+    if FAKE_LLM:
+        reply, calls, timing = fake_llm(text, manifest)
+    else:
+        sys_msg = SYSTEM + "\n\nCurrent page state: " + json.dumps(state)[:6000]
+        msgs = [{"role": "system", "content": sys_msg}]
+        for h in (req.get("history") or [])[-6:]:
+            if h.get("role") in ("user", "assistant") and isinstance(h.get("content"), str):
+                msgs.append({"role": h["role"], "content": h["content"][:1000]})
+        user = {"role": "user", "content": text}
+        if req.get("image_b64") and "vision" in model_caps(A.model):
+            user["images"] = [req["image_b64"]]
+        msgs.append(user)
+        body = {"model": A.model, "stream": False, "think": False, "messages": msgs, "tools": tools_from_manifest(manifest),
+                "keep_alive": -1, "options": {"num_ctx": A.num_ctx, "temperature": 0.2, "num_predict": 300}}
+        d = ollama("/api/chat", body)
+        msg = d.get("message", {})
+        reply = (msg.get("content") or "").strip()
+        calls = [{"name": c.get("function", {}).get("name"), "args": c.get("function", {}).get("arguments") or {}}
+                 for c in (msg.get("tool_calls") or [])]
+        timing = {"model": A.model, "prompt_tokens": d.get("prompt_eval_count"), "output_tokens": d.get("eval_count"),
+                  "prompt_ms": round(d.get("prompt_eval_duration", 0) / 1e6), "output_ms": round(d.get("eval_duration", 0) / 1e6),
+                  "load_ms": round(d.get("load_duration", 0) / 1e6),
+                  "tokens_per_s": round(d.get("eval_count", 0) / max(d.get("eval_duration", 1), 1) * 1e9, 1)}
+    verdicts = GUARD.check(POLICY, manifest, calls)
+    actions, denied = [], []
+    for c, v in zip(calls, verdicts):
+        (actions if v.get("allow") else denied).append({**c, "rule": v.get("rule"), "reason": v.get("reason")})
+    STATS["denied"] += len(denied)
+    timing["total_ms"] = round((time.time() - t0) * 1000)
+    timing["guard"] = GUARD.backend
+    log("chat", repr(text[:60]), "->", [a["name"] for a in actions], "denied", [(d_["name"], d_["rule"]) for d_ in denied],
+        timing.get("total_ms"), "ms")
+    return {"reply": reply, "actions": actions, "denied": denied, "timing": timing}
+
+
+class Detector:
+    """A YOLO model on this machine's GPU. TensorRT (FP16) when it can be built, PyTorch (FP16 on CUDA) otherwise."""
+
+    def __init__(self, name, backend):
+        from ultralytics import YOLO  # imported here so the server starts without it
+        import torch
+        self.lock = threading.Lock()
+        self.name, self.backend, self.half = name, "torch", False
+        self.device = 0 if torch.cuda.is_available() else "cpu"
+        model = YOLO(name)
+        if backend in ("auto", "tensorrt") and torch.cuda.is_available():
+            try:
+                engine = model.export(format="engine", half=True, imgsz=640, verbose=False)
+                model = YOLO(engine)
+                self.backend = "tensorrt-fp16"
+            except Exception as e:  # no TensorRT on this machine: stay on PyTorch
+                log("TensorRT export failed, staying on PyTorch:", type(e).__name__, str(e)[:160])
+                if backend == "tensorrt":
+                    raise
+        if self.backend == "torch" and torch.cuda.is_available():
+            self.half = True
+            self.backend = "torch-cuda-fp16"
+        self.model = model
+        self.names = model.names
+
+    def run(self, jpeg, conf):
+        import cv2
+        import numpy as np
+        t0 = time.time()
+        img = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
+        if img is None:
+            raise ValueError("not a decodable image")
+        t1 = time.time()
+        with self.lock:
+            r = self.model.predict(img, conf=conf, imgsz=640, device=self.device, half=self.half, verbose=False)[0]
+        t2 = time.time()
+        h, w = img.shape[:2]
+        dets = []
+        kpts = r.keypoints.xyn.tolist() if getattr(r, "keypoints", None) is not None and r.keypoints.xyn is not None else None
+        for i, b in enumerate(r.boxes):
+            x1, y1, x2, y2 = b.xyxyn[0].tolist()
+            d = {"label": self.names[int(b.cls)], "conf": round(float(b.conf), 3),
+                 "box": [round(x1, 4), round(y1, 4), round(x2 - x1, 4), round(y2 - y1, 4)]}   # x, y, w, h as fractions of the frame
+            if kpts:
+                d["keypoints"] = [[round(x, 4), round(y, 4)] for x, y in kpts[i]]
+            dets.append(d)
+        return {"detections": dets, "width": w, "height": h, "model": self.name, "backend": self.backend,
+                "ms": {"decode": round((t1 - t0) * 1000, 1), "infer": round((t2 - t1) * 1000, 1),
+                       "server": round((time.time() - t0) * 1000, 1)}}
+
+
+DETECTOR = None
+if A.detector != "none" and not FAKE_DETECT:
+    DETECTOR = Detector(A.detector, A.detector_backend)
+    log("detector", DETECTOR.name, DETECTOR.backend)
+
+
+def look(req):
+    tag = A.vision_model or A.model
+    if "vision" not in model_caps(tag):
+        return 501, {"error": f"{tag} does not accept images; start the server with a vision model"}
+    q = str(req.get("question") or "Describe what the camera sees in one sentence.")[:500]
+    d = ollama("/api/chat", {"model": tag, "stream": False, "think": False, "keep_alive": -1,
+                             "messages": [{"role": "user", "content": q, "images": [req.get("image_b64", "")]}],
+                             "options": {"num_ctx": A.num_ctx, "temperature": 0.2, "num_predict": 120}})
+    return 200, {"answer": (d.get("message", {}).get("content") or "").strip(), "model": tag,
+                 "ms": round(d.get("total_duration", 0) / 1e6),
+                 "tokens_per_s": round(d.get("eval_count", 0) / max(d.get("eval_duration", 1), 1) * 1e9, 1)}
+
+
+class H(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def cors(self):
+        o = self.headers.get("Origin", "")
+        if o in ORIGINS or LOCAL_ORIGIN.match(o):
+            self.send_header("Access-Control-Allow-Origin", o)
+            self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Max-Age", "600")
+
+    def send_json(self, code, obj):
+        body = json.dumps(obj).encode()
+        self.send_response(code)
+        self.cors()
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def authed(self):
+        got = self.headers.get("Authorization", "")
+        return hmac.compare_digest(got.encode(), ("Bearer " + TOKEN).encode())
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.cors()
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        if path == "/health":
+            return self.send_json(200, {"ok": True, "name": "mantisclaw"})
+        if not self.authed():
+            return self.send_json(401, {"error": "missing or wrong token"})
+        STATS["last_request"] = time.time()
+        if path == "/mantis/info":
+            return self.send_json(200, {
+                "name": "mantisclaw", "version": VERSION, "gpu": gpu_info(), "model": "fake" if FAKE_LLM else A.model,
+                "model_capabilities": [] if FAKE_LLM else model_caps(A.model),
+                "vision_model": (A.vision_model or A.model) if not FAKE_LLM and "vision" in model_caps(A.vision_model or A.model) else None,
+                "detector": {"model": "fake", "backend": "fake"} if FAKE_DETECT else
+                            ({"model": DETECTOR.name, "backend": DETECTOR.backend} if DETECTOR else None),
+                "guard": GUARD.backend, "policy": {k: POLICY[k] for k in ("max_actions_per_turn", "never", "max_text_length") if k in POLICY},
+                "stats": {k: STATS[k] for k in ("chat", "detect", "look", "denied")}, "uptime_s": round(time.time() - STATS["started"])})
+        return self.send_json(404, {"error": "not found"})
+
+    def do_POST(self):
+        path = self.path.split("?")[0]
+        if not self.authed():
+            return self.send_json(401, {"error": "missing or wrong token"})
+        n = int(self.headers.get("Content-Length") or 0)
+        if n <= 0 or n > MAX_BODY:
+            return self.send_json(413, {"error": "empty or too large"})
+        body = self.rfile.read(n)
+        STATS["last_request"] = time.time()
+        try:
+            if path == "/mantis/chat":
+                STATS["chat"] += 1
+                return self.send_json(200, chat(json.loads(body)))
+            if path == "/mantis/detect":
+                STATS["detect"] += 1
+                q = dict(p.split("=", 1) for p in self.path.split("?", 1)[1].split("&") if "=" in p) if "?" in self.path else {}
+                conf = min(max(float(q.get("conf", 0.25)), 0.01), 0.99)
+                if FAKE_DETECT:
+                    return self.send_json(200, {"detections": [{"label": "person", "conf": 0.9, "box": [0.3, 0.2, 0.4, 0.6]}],
+                                                "model": "fake", "backend": "fake", "ms": {"decode": 0, "infer": 0, "server": 0}})
+                if DETECTOR is None:
+                    return self.send_json(501, {"error": "no detector on this server (start it with --detector yolo26n.pt)"})
+                return self.send_json(200, DETECTOR.run(body, conf))
+            if path == "/mantis/look":
+                STATS["look"] += 1
+                code, out = look(json.loads(body))
+                return self.send_json(code, out)
+        except ValueError as e:
+            return self.send_json(400, {"error": "bad request: " + str(e)[:120]})
+        except Exception as e:
+            log("error", path, type(e).__name__, str(e)[:200])
+            return self.send_json(502, {"error": type(e).__name__})
+        return self.send_json(404, {"error": "not found"})
+
+
+if __name__ == "__main__":
+    host, port = A.listen.rsplit(":", 1)
+    stamp = os.path.join(os.path.dirname(os.path.abspath(A.token_file)), "mantis_last_request")
+
+    def touch():  # lets a notebook or job release the VM when nobody has used it for a while
+        while True:
+            try:
+                with open(stamp, "w") as f:
+                    f.write(str(int(STATS["last_request"])))
+            except OSError:
+                pass
+            time.sleep(20)
+
+    threading.Thread(target=touch, daemon=True).start()
+    log(f"mantisclaw server {VERSION} on {A.listen}; model {'fake' if FAKE_LLM else A.model}; guard {GUARD.backend}; "
+        f"origins {sorted(ORIGINS)}")
+    ThreadingHTTPServer((host, int(port)), H).serve_forever()

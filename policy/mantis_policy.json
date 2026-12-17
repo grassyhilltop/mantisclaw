@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "about": "What a MantisClaw agent may do. The page lists its own actions (the manifest); this file is the part no page can widen.",
+  "max_actions_per_turn": 4,
+  "max_text_length": 40,
+  "never": ["url", "navigate", "browse", "fetch", "download", "upload", "eval", "exec", "shell", "script", "install",
+            "delete", "submit", "login", "password", "pay", "purchase", "email", "record", "share"],
+  "page_origins": ["https://grassyhilltop.github.io"]
+}
