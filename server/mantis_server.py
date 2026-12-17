@@ -541,12 +541,15 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = self.path.split("?")[0]
-        if not self.authed():
-            return self.send_json(401, {"error": "missing or wrong token"})
         n = int(self.headers.get("Content-Length") or 0)
-        if n < 0 or n > MAX_BODY or (n == 0 and not path.startswith("/v1/")):
-            return self.send_json(413, {"error": "empty or too large"})
-        body = self.rfile.read(n) if n else b""
+        if n < 0 or n > MAX_BODY:
+            self.close_connection = True                 # the body is not read, so this connection cannot be reused
+            return self.send_json(413, {"error": "too large"})
+        body = self.rfile.read(n) if n else b""          # always read the body first: an unread body would be taken
+        if not self.authed():                            # for the start of the next request on a kept-alive connection
+            return self.send_json(401, {"error": "missing or wrong token"})
+        if n == 0 and not path.startswith("/v1/"):
+            return self.send_json(400, {"error": "empty request"})
         STATS["last_request"] = time.time()
         if path.startswith("/v1/"):
             STATS["v1"] = STATS.get("v1", 0) + 1
