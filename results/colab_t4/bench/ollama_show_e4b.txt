@@ -1,0 +1,37 @@
+  Model
+    architecture        gemma4             
+    parameters          7.5B               
+    context length      65536              
+    embedding length    2560               
+    quantization        Q4_K_M             
+    requires            0.40.10            
+    renderer            gemma4-nemotron    
+    parser              gemma4             
+    template source     renderer_parser    
+
+  Capabilities
+    completion     
+    vision         
+    audio          
+    tools          
+    thinking       
+        levels     false, true    
+        default    true           
+
+  Projector
+    architecture        clip       
+    parameters          478.09M    
+    embedding length    768        
+    dimensions          2560       
+
+  Parameters
+    draft_num_predict    7       
+    temperature          1       
+    top_k                64      
+    top_p                0.95    
+
+  License
+    OpenMDW License Agreement, version 1.1 (OpenMDW-1.1)                              
+    By exercising rights granted to you under this agreement, you accept and agree    
+    ...                                                                               
+

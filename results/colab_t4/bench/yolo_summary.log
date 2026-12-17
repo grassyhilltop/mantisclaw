@@ -1,0 +1,14 @@
+pytorch-fp32 {'median_ms': 15.69, 'p90_ms': 20.22, 'inference_ms': 11.65, 'fps': 63.7, 'detections': 5}
+pytorch-fp16 {'median_ms': 12.99, 'p90_ms': 13.91, 'inference_ms': 9.97, 'fps': 77.0, 'detections': 5}
+Ultralytics 8.4.244 🚀 Python-3.13.18 torch-2.14.1+cu130 CUDA:0 (Tesla T4, 14913MiB)
+ONNX: export success ✅ 11.4s, saved as 'yolo26n.onnx' (9.5 MB)
+TensorRT: starting export with TensorRT 11.5.0.63...
+TensorRT: export success ✅ 291.7s, saved as 'yolo26n.engine' (64.0 MB)
+tensorrt-fp16 {'median_ms': 6.98, 'p90_ms': 7.95, 'inference_ms': 2.7, 'fps': 143.2, 'detections': 5}
+pytorch-fp32 {'median_ms': 16.44, 'p90_ms': 21.48, 'inference_ms': 12.34, 'fps': 60.8, 'detections': 4}
+pytorch-fp16 {'median_ms': 14.25, 'p90_ms': 15.67, 'inference_ms': 11.06, 'fps': 70.2, 'detections': 4}
+Ultralytics 8.4.244 🚀 Python-3.13.18 torch-2.14.1+cu130 CUDA:0 (Tesla T4, 14913MiB)
+ONNX: export success ✅ 3.1s, saved as 'yolo26n-pose.onnx' (11.6 MB)
+TensorRT: starting export with TensorRT 11.5.0.63...
+TensorRT: export success ✅ 195.8s, saved as 'yolo26n-pose.engine' (61.4 MB)
+tensorrt-fp16 {'median_ms': 6.86, 'p90_ms': 8.13, 'inference_ms': 2.58, 'fps': 145.8, 'detections': 4}

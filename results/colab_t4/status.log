@@ -1,0 +1,23 @@
+2026-12-17T00:20:23Z job start cap=100m idle=20m model=nemotron-3.5-bolt:e4b bench=1
+2026-12-17T00:20:23Z clone start
+2026-12-17T00:20:23Z clone ok 0s
+2026-12-17T00:20:23Z guard start
+2026-12-17T00:20:28Z guard ok 5s
+2026-12-17T00:20:28Z ollama start
+2026-12-17T00:21:09Z ollama ok 41s
+2026-12-17T00:21:09Z pull start
+2026-12-17T00:22:35Z pull ok 86s
+2026-12-17T00:22:35Z load start
+2026-12-17T00:26:24Z load ok 229s
+2026-12-17T00:26:24Z server start
+2026-12-17T00:26:26Z server ok 2s
+2026-12-17T00:26:26Z tunnel start
+2026-12-17T00:26:30Z tunnel ok 4s
+2026-12-17T00:26:30Z agent usable after 367s: https://requiring-paste-extensive-announces.trycloudflare.com
+2026-12-17T00:26:30Z evalcmd start
+2026-12-17T00:27:27Z evalcmd ok 57s
+2026-12-17T00:27:27Z bench start
+2026-12-17T00:50:02Z bench ok 1355s
+2026-12-17T00:50:02Z detector start
+2026-12-17T00:50:09Z detector ok 7s
+2026-12-17T00:50:09Z serve mode: idle release 20 min after the last authorized request

@@ -1,0 +1,6 @@
+2026-12-17T00:50:58Z installing Ollama
+2026-12-17T00:51:33Z starting ollama serve
+2026-12-17T00:51:34Z pulling nemotron-3.5-bolt:e2b
+2026-12-17T00:51:53Z installer sha256 53e8da61f16c5cc971a266e5e7d40eebbab08c264f98c03e59a868533456ce42
+2026-12-17T00:51:53Z running the NemoClaw installer (about 8 minutes the first time)
+2026-12-17T00:55:51Z installed: nemoclaw v0.0.148, openshell 0.0.116
