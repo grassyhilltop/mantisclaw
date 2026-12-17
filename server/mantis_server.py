@@ -54,6 +54,8 @@ ap.add_argument("--draft", type=int, default=-1, help="speculative-decoding draf
                 "drafter off, which is faster on older GPUs such as the T4; -1 keeps the model's own default")
 ap.add_argument("--detector", default="none", help="none, or an Ultralytics model name such as yolo26n.pt")
 ap.add_argument("--detector-backend", default="auto", choices=["auto", "torch", "tensorrt"])
+ap.add_argument("--engine", default="", help="a TensorRT engine built earlier for this GPU model and TensorRT version")
+ap.add_argument("--tensorrt-pip", default="", help="pip requirement to install when TensorRT is missing, e.g. tensorrt-cu13==11.5.0.63")
 ap.add_argument("--policy", default=os.path.join(ROOT, "policy", "mantis_policy.json"))
 ap.add_argument("--origins", default="", help="extra allowed page origins, comma separated")
 A = ap.parse_args()
@@ -216,37 +218,57 @@ def chat(req):
 
 
 class Detector:
-    """A YOLO model on this machine's GPU. TensorRT (FP16) when it can be built, PyTorch (FP16 on CUDA) otherwise."""
+    """A YOLO model on this machine's GPU. It answers on PyTorch (FP16 on CUDA) as soon as the weights are loaded, and
+    moves to a TensorRT FP16 engine in the background: a prebuilt engine when one is given, otherwise one built here."""
 
-    def __init__(self, name, backend):
+    def __init__(self, name, backend, engine=""):
         from ultralytics import YOLO  # imported here so the server starts without it
         import torch
-        self.lock = threading.Lock()
-        self.name, self.backend, self.half = name, "torch", False
-        self.device = 0 if torch.cuda.is_available() else "cpu"
-        engine = name if name.endswith(".engine") else os.path.splitext(name)[0] + ".engine"
-        if os.path.exists(engine) and torch.cuda.is_available() and backend != "torch":
-            model = YOLO(engine)                      # an engine built earlier for this GPU: no rebuild
-            self.backend = "tensorrt-fp16"
+        self.YOLO, self.lock = YOLO, threading.Lock()
+        self.cuda = torch.cuda.is_available()
+        self.device = 0 if self.cuda else "cpu"
+        self.want = backend
+        self.engine = engine or (name if name.endswith(".engine") else os.path.splitext(name)[0] + ".engine")
+        self.weights = os.path.basename(os.path.splitext(name)[0]) + ".pt"      # Ultralytics fetches known weights by name
+        self.name, self.backend, self.half = self.weights, "torch", False
+        self.model = None
+        if self.cuda and backend != "torch" and os.path.exists(self.engine) and self.tensorrt_ready():
+            self.use_engine(self.engine)                                         # everything is already here
         else:
-            model = YOLO(name)
-            if backend in ("auto", "tensorrt") and torch.cuda.is_available():
-                try:
-                    try:
-                        built = model.export(format="engine", quantize=16, imgsz=640, verbose=False)   # FP16
-                    except (TypeError, SyntaxError, ValueError):
-                        built = model.export(format="engine", half=True, imgsz=640, verbose=False)     # older Ultralytics
-                    model = YOLO(built)
-                    self.backend = "tensorrt-fp16"
-                except Exception as e:  # no TensorRT on this machine: stay on PyTorch
-                    log("TensorRT export failed, staying on PyTorch:", type(e).__name__, str(e)[:160])
-                    if backend == "tensorrt":
-                        raise
-            if self.backend == "torch" and torch.cuda.is_available():
-                self.half = True
-                self.backend = "torch-cuda-fp16"
-        self.model = model
-        self.names = model.names
+            self.model = YOLO(self.weights)
+            if self.cuda:
+                self.half, self.backend = True, "torch-cuda-fp16"
+        self.names = self.model.names
+
+    @staticmethod
+    def tensorrt_ready():
+        import importlib.util
+        return importlib.util.find_spec("tensorrt") is not None
+
+    def use_engine(self, path):
+        m = self.YOLO(path)
+        import numpy as np
+        m.predict(np.zeros((384, 640, 3), dtype="uint8"), imgsz=640, device=self.device, verbose=False)   # load and warm up before the swap
+        with self.lock:
+            self.model, self.half, self.backend = m, False, "tensorrt-fp16"
+
+    def upgrade(self):
+        """Move to TensorRT if asked and possible. Returns what happened, for the log and /mantis/info."""
+        if not self.cuda or self.want == "torch" or self.backend == "tensorrt-fp16":
+            return "not needed"
+        if os.path.exists(self.engine):
+            if not self.tensorrt_ready() and A.tensorrt_pip:
+                subprocess.run([sys.executable, "-m", "pip", "-q", "install", A.tensorrt_pip], capture_output=True, timeout=1800)
+            if self.tensorrt_ready():
+                self.use_engine(self.engine)
+                return "prebuilt engine"
+        m = self.YOLO(self.weights)
+        try:
+            built = m.export(format="engine", quantize=16, imgsz=640, verbose=False)   # FP16; installs TensorRT if missing
+        except (TypeError, SyntaxError, ValueError):
+            built = m.export(format="engine", half=True, imgsz=640, verbose=False)     # older Ultralytics
+        self.use_engine(built)
+        return "engine built here"
 
     def run(self, jpeg, conf):
         import cv2
@@ -279,17 +301,28 @@ DETECTOR_STATE = {"state": "none" if A.detector == "none" else "loading", "error
 
 
 def load_detector():
-    """In the background: the agent is usable while the detector downloads and TensorRT builds its engine."""
+    """In the background: the agent is usable while the detector loads, and the detector is usable on PyTorch while
+    TensorRT is installed and its engine is loaded or built."""
     global DETECTOR
     t0 = time.time()
     try:
-        d = Detector(A.detector, A.detector_backend)
+        d = Detector(A.detector, A.detector_backend, A.engine)
         DETECTOR = d
         DETECTOR_STATE.update(state="ready", load_s=round(time.time() - t0, 1))
         log("detector ready", d.name, d.backend, DETECTOR_STATE["load_s"], "s")
     except Exception as e:
         DETECTOR_STATE.update(state="failed", error=type(e).__name__ + ": " + str(e)[:200])
         log("detector failed", DETECTOR_STATE["error"])
+        return
+    if d.backend != "tensorrt-fp16" and d.cuda and A.detector_backend != "torch":
+        DETECTOR_STATE["tensorrt"] = "in progress"
+        try:
+            how = d.upgrade()
+            DETECTOR_STATE.update(tensorrt=how, tensorrt_s=round(time.time() - t0, 1))
+            log("detector now on", d.backend, "(" + how + ")", DETECTOR_STATE["tensorrt_s"], "s")
+        except Exception as e:
+            DETECTOR_STATE["tensorrt"] = "failed: " + type(e).__name__ + ": " + str(e)[:160]
+            log("TensorRT not available, staying on PyTorch:", DETECTOR_STATE["tensorrt"])
 
 
 if A.detector != "none" and not FAKE_DETECT:

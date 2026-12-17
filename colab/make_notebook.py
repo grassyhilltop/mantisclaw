@@ -188,10 +188,11 @@ if not os.path.exists(tok_path):
     fd = os.open(tok_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600); os.write(fd, secrets.token_urlsafe(36).encode()); os.close(fd)
 TOKEN = open(tok_path).read().strip()
 
-def start_server(detector, vision=""):
+def start_server(detector, vision="", engine="", tensorrt_pip=""):
     sh("pkill -f mantis_server.py"); time.sleep(1)
+    extra = (["--vision-model", vision] if vision else []) + (["--engine", engine] if engine else []) + (["--tensorrt-pip", tensorrt_pip] if tensorrt_pip else [])
     subprocess.Popen(["python3", "server/mantis_server.py", "--token-file", tok_path, "--listen", "127.0.0.1:8765", "--model", MODEL,
-                      "--num-ctx", str(CTX), "--draft", str(DRAFT), "--detector", detector] + (["--vision-model", vision] if vision else []),
+                      "--num-ctx", str(CTX), "--draft", str(DRAFT), "--detector", detector] + extra,
                      cwd="/content/mantisclaw", start_new_session=True,
                      stdin=subprocess.DEVNULL, stdout=open("/content/mantis_server.log", "ab"), stderr=subprocess.STDOUT)
     for _ in range(40):
@@ -230,9 +231,10 @@ print(f"Or paste on the page:  address {URL}   token {TOKEN}")
 
 Run this while you already use the agent. It downloads **Bolt E4B** for questions about the camera picture and makes
 a copy of it named `bolt-e4b-fast` with the drafter off and a 64k context (the size a NemoClaw sandbox agent needs),
-installs Ultralytics and TensorRT, and restarts the server (a second or two) with a YOLO detector. With the prebuilt
-engine the detector is ready as soon as TensorRT is installed; without it, TensorRT first builds an FP16 engine for
-this GPU, which takes about five minutes. The page's "Detect on the GPU server" switch works once it reports ready.
+installs Ultralytics, and restarts the server (a second or two) with a YOLO detector. The detector answers on PyTorch
+within about a minute and moves itself to TensorRT FP16 in the background (about four times faster per frame): with
+the prebuilt engine that takes as long as installing TensorRT, a few minutes; without it, about five minutes more to
+build the engine for this GPU. The page shows which one is answering.
 """),
     code(r'''
 vision_tag = ""
@@ -243,19 +245,17 @@ if VISION_MODEL != "none":
     subprocess.run("ollama create bolt-e4b-fast -f /content/Modelfile.vision", shell=True, check=True, capture_output=True)
     vision_tag = "bolt-e4b-fast"
     done("download the vision model", t)
-detector = DETECTOR
+engine = trt_pip = ""
 if DETECTOR != "none":
     t = time.time()
-    pins = (BG.get("art") or {}).get("pip", {})    # the versions the prebuilt engine needs; empty means "whatever is current"
+    pins = (BG.get("art") or {}).get("pip", {})    # the versions the prebuilt engine was made with; empty means "whatever is current"
     sh("python3 -c 'import ultralytics' 2> /dev/null || pip -q install ultralytics" + ("==" + pins["ultralytics"] if pins.get("ultralytics") else "") + " > /content/pip_ultralytics.log 2>&1")
-    engine = "/content/art/" + DETECTOR.replace(".pt", ".engine")
-    if pins.get("tensorrt") and os.path.exists(engine):
-        sh(f"python3 -c 'import tensorrt' 2> /dev/null || pip -q install {pins['tensorrt']} > /content/pip_tensorrt.log 2>&1")
-        if sh("python3 -c 'import tensorrt'").returncode == 0: detector = engine
-    done("install Ultralytics and TensorRT", t)
-    print("detector engine:", "prebuilt" if detector.endswith(".engine") else "will be built on this GPU (about five minutes)")
+    if pins.get("tensorrt") and os.path.exists("/content/art/" + DETECTOR.replace(".pt", ".engine")):
+        engine, trt_pip = "/content/art/" + DETECTOR.replace(".pt", ".engine"), pins["tensorrt"]
+    done("install Ultralytics", t)
+    print("TensorRT engine:", "prebuilt, loads once TensorRT is installed" if engine else "will be built on this GPU in the background")
 t = time.time()
-assert start_server(detector, vision_tag)
+assert start_server(DETECTOR, vision_tag, engine, trt_pip)
 if vision_tag:   # load it now so the first "what do you see?" does not wait
     body = {"model": vision_tag, "stream": False, "think": False, "keep_alive": -1, "options": {"num_predict": 8}, "messages": [{"role": "user", "content": "Say OK."}]}
     json.load(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:11434/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"}), timeout=1200))
@@ -267,8 +267,8 @@ if DETECTOR != "none":
         info = json.load(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8765/mantis/info", headers={"Authorization": "Bearer " + TOKEN}), timeout=20))
         if (info.get("detector") or {}).get("state") in ("ready", "failed"): break
         time.sleep(3)
-    done("detector ready", t)
-    print(info.get("detector"))
+    done("detector answering", t)
+    print(info.get("detector"), "\n(the keep-serving cell below reports when TensorRT takes over)")
 print(sh("ollama ps; nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader; free -m | sed -n 2p").stdout)
 print("PASS" if DETECTOR == "none" or (info.get("detector") or {}).get("state") == "ready" else "FAIL: see /content/mantis_server.log")
 '''),
@@ -292,9 +292,9 @@ while True:
     idle = (time.time() - last) / 60
     if time.time() - shown >= 300:
         try:
-            s = json.load(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8765/mantis/info", headers={"Authorization": "Bearer " + TOKEN}), timeout=20))["stats"]
+            s = json.load(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8765/mantis/info", headers={"Authorization": "Bearer " + TOKEN}), timeout=20))
         except Exception: s = {}
-        print(f"{time.strftime('%H:%M:%S')} UTC  up {int((time.time() - T0) / 60)} min  requests {s}  idle {idle:.0f} min", flush=True); shown = time.time()
+        print(f"{time.strftime('%H:%M:%S')} UTC  up {int((time.time() - T0) / 60)} min  requests {s.get('stats', {})}  detector {(s.get('detector') or {}).get('backend')}  idle {idle:.0f} min", flush=True); shown = time.time()
     if idle >= IDLE_MIN:
         print(f"no request for {IDLE_MIN} minutes: releasing the VM"); break
     time.sleep(30)
