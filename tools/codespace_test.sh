@@ -27,6 +27,7 @@ command -v python3 > /dev/null || { echo "installing python3"; sudo apt-get upda
 scrub() { if [ -n "${MANTIS_TOKEN:-}" ]; then grep -v -F "$MANTIS_TOKEN"; else cat; fi; }
 
 push() {   # commit $OUT on its own branch, leaving the working tree and the current branch as they are
+  if [ -n "${MANTIS_NO_PUSH:-}" ]; then say "results kept in $OUT (MANTIS_NO_PUSH)"; return; fi
   local idx; idx=$(mktemp); GIT_INDEX_FILE=$idx git read-tree HEAD; GIT_INDEX_FILE=$idx git add -f "$OUT"
   local tree commit; tree=$(GIT_INDEX_FILE=$idx git write-tree); rm -f "$idx"
   commit=$(git commit-tree "$tree" -p HEAD -m "Codespace sandbox test $STAMP")

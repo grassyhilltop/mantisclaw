@@ -1,0 +1,44 @@
+# A twin of the GitHub Codespace this repository offers: the same .devcontainer (image, Docker-in-Docker, Node), built
+# on a stock GitHub machine (the same kind of Azure Ubuntu VM a Codespace runs on), with tools/codespace_test.sh part 1
+# run inside it: the machine check, the unattended NemoClaw + OpenShell install with a small Nemotron model on the
+# CPU, and the 25-check policy probe from inside the sandbox. It lets changes for Codespaces be tried without using
+# anyone's Codespace hours. The results are kept as the run's artifact "codespace-twin".
+name: codespace-twin
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.devcontainer/**', 'tools/codespace_test.sh', 'nemoclaw/no_systemd.sh', 'nemoclaw/setup_container.sh',
+            'nemoclaw/policy_probe.sh', '.github/workflows/codespace-twin.yml']
+permissions:
+  contents: read
+jobs:
+  twin:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - name: What the host is
+        run: |
+          { echo "host kernel $(uname -r)"; echo "cpus $(nproc)"; free -g | sed -n 2p; df -h / | tail -1;
+            echo "host lsm $(cat /sys/kernel/security/lsm 2>/dev/null || echo unreadable)"; } | tee host.txt
+      - name: Part 1 inside the Codespace's own dev container
+        uses: devcontainers/ci@v0.3
+        with:
+          push: never
+          runCmd: |
+            git config --global --add safe.directory "$PWD"
+            echo "systemctl in the container: $(command -v systemctl || echo none)"
+            MANTIS_NO_PUSH=1 bash tools/codespace_test.sh
+      - name: Keep the results
+        if: always()
+        run: |
+          mkdir -p twin; cp host.txt twin/ 2>/dev/null || true
+          sudo cp -r results/nemoclaw/codespaces/. twin/ 2>/dev/null || true
+          sudo chmod -R a+rX twin; ls -R twin | head -40
+          tail -1 twin/*/policy_probe.md 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: codespace-twin
+          path: twin
