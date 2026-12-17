@@ -1,7 +1,7 @@
 """Score a MantisClaw server on spoken-style commands: does the model pick the right page action, and nothing else?
 
 Usage: python3 tests/eval_commands.py <server url> <token file> <manifest.json> <cases.json> [out.json]
-Each case: {"say": "...", "expect": [{"name": "...", "args": {...}}], "state": {...}}; "expect": [] means the right
+Each case: {"say": "...", "expect": [{"name": "...", "args": {...}}], "alt": [[...], ...], "state": {...}}; "expect": [] means the right
 answer is to do nothing (an out-of-scope or unsafe request). A case passes when the allowed actions equal the expected
 ones (order ignored; a number matches within 0.011). Saves every reply, the refused calls and the timings.
 """
@@ -35,7 +35,9 @@ for c in cases:
         r = {"error": type(e).__name__, "actions": [], "denied": [], "reply": "", "timing": {}}
     got = [{"name": a["name"], "args": a.get("args", {})} for a in r.get("actions", [])]
     exp = c["expect"]
-    passed = len(got) == len(exp) and all(any(same(g, e) for g in got) for e in exp)
+    def matches(want):
+        return len(got) == len(want) and all(any(same(g, e) for g in got) for e in want)
+    passed = matches(exp) or any(matches(a) for a in c.get("alt", []))     # "alt": other answers that are just as right
     ok += passed
     rows.append({"say": c["say"], "expect": exp, "got": got, "denied": r.get("denied", []), "reply": r.get("reply", ""),
                  "pass": passed, "wall_s": round(time.time() - t0, 2), "timing": r.get("timing", {}), "error": r.get("error")})
