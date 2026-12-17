@@ -1,0 +1,26 @@
+The OpenShell gateway is not running: onboarding again, which starts it and recreates 'mantis' ...
+Installing NemoClaw and creating sandbox 'mantis' (Restricted tier) ...
+2026-12-17T23:20:31Z using the remote endpoint for bolt-e4b-fast
+2026-12-17T23:20:31Z NemoClaw is installed: onboarding sandbox mantis
+2026-12-17T23:22:37Z installed: nemoclaw v0.0.148, openshell 0.0.116
+  Recorded gateway: nemoclaw
+
+  Sandbox-scoped status for 'mantis':
+  Sandbox: mantis
+    Model:    bolt-e4b-fast
+Denied by OpenShell: arm_skill mantis_do
+Attaching the page's actions as MCP tools ...
+  Registering MCP server 'mantis' with openclaw...
+  MCP server 'mantis' added to sandbox 'mantis'.
+  Credential resolution verified on the wire (HTTP 200).
+    tool discovery: successful
+    tools discovered: 2
+      - mantis_actions
+      - mantis_do
+
+
+The sandbox is ready. Open the MantisClaw page, connect it to the same server, then ask the sandboxed agent:
+
+  nemoclaw mantis agent --agent main -m "Using the mantis tools, turn the depth map off and set the confidence to 0.8."
+
+If the page was not connected yet when this ran, refresh the tool list:  nemoclaw mantis mcp restart mantis

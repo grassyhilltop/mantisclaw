@@ -1,0 +1,9 @@
+The mantis tools report that the camera page is currently **not connected** (`"page_connected": false`), and no specific actions are available at this time. Therefore, I cannot execute the command to turn off the depth map or control the arm to pick up the teddy bear.
+
+To proceed, could you provide more context on the setup?
+
+1.  Is the mantis camera/robot system currently initialized and running?
+2.  Do you need me to first connect to the camera page? If so, are there specific connection parameters (e.g., host, port, API key) I need to use?
+3.  If there are setup steps (like starting a service or running a discovery command), please specify the command.
+
+Once the connection is established, I can use the `mantis__mantis_actions` tool again to list all available actions (including those for depth map control and arm movements) before attempting the operations.

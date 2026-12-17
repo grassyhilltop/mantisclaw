@@ -1,0 +1,11 @@
+when     20261217T2319Z
+host     GitHub Codespace codespaces-5ec470
+kernel   6.8.0-1073-azure
+cpus     4
+memory   15 GB
+disk     15G free of 32G
+docker   Docker version 29.10.2, build 57d3ebd
+lsm      lockdown,capability,landlock,yama,apparmor
+landlock ABI 4
+userns   ok
+systemd  no

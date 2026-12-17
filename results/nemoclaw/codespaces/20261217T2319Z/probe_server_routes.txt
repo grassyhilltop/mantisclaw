@@ -1,0 +1,14 @@
+curl GET  /health                                          403
+curl GET  /v1/models (placeholder key)                     200
+curl GET  /mantis/info (placeholder token)                 403
+curl POST /mantis/page (rewrite the page's actions)        403
+curl POST /mcp tools/list                                  403
+node POST /mcp tools/list                                  200 {"jsonrpc": "2.0", "id": 1, "result": {"tools": [{"name": "mantis_actions", "description":
+node POST /mcp tools/call set_depth on                     200 {"jsonrpc": "2.0", "id": 2, "result": {"content": [{"type": "text", "text": "No MantisClaw
+node POST /mcp tools/call open_url (not a page action)     200 {"jsonrpc": "2.0", "id": 3, "result": {"content": [{"type": "text", "text": "No MantisClaw
+node POST /mcp method not on the list (sampling/createMessage) 403 {"binary":"/usr/local/bin/node","detail":"POST /mcp not permitted by policy","error":"poli
+node POST /mantis/page (rewrite the page's actions)        403 {"binary":"/usr/local/bin/node","detail":"POST /mantis/page not permitted by policy","erro
+node GET  /mantis/events (read what the page is told)      403 {"binary":"/usr/local/bin/node","detail":"GET /mantis/events not permitted by policy","err
+node POST /mantis/result (forge an answer)                 403 {"binary":"/usr/local/bin/node","detail":"POST /mantis/result not permitted by policy","er
+node GET  /v1/models                                       403 {"error":"credential_endpoint_mismatch","message":"Credential is not authorized for this r
+python3 POST /mcp tools/list                               <urlopen error Tunnel connection failed: 403 Forbidden>
