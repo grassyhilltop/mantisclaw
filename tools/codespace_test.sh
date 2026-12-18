@@ -74,6 +74,11 @@ else
   MODEL=nemotron-3.5-bolt:e2b SANDBOX=bolt-claw TIER=balanced bash nemoclaw/setup_container.sh "$OUT/nc-logs" 2>&1 | tail -5
   echo "install_seconds $(( $(date +%s) - t0 ))" | tee -a "$OUT/machine.txt"
 fi
+# a stopped Codespace also loses the local Ollama process that bolt-claw's model route needs
+if command -v ollama > /dev/null && ! curl -sf http://127.0.0.1:11434/api/version > /dev/null; then
+  say "starting ollama serve again (a stop ends it)"; (OLLAMA_HOST=127.0.0.1:11434 setsid nohup ollama serve > "$OUT/ollama-serve.log" 2>&1 < /dev/null &)
+  for i in $(seq 1 30); do curl -sf http://127.0.0.1:11434/api/version > /dev/null && break; sleep 1; done
+fi
 say "policy probe from inside the sandbox (25 checks)"
 bash nemoclaw/policy_probe.sh bolt-claw "$OUT/policy_probe.md" > /dev/null 2>&1 || true
 tail -1 "$OUT/policy_probe.md" | tee -a "$OUT/summary.txt"
