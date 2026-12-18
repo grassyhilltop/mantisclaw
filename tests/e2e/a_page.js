@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* End-to-end check of the MantisClaw page itself: the copy of Fast Eyes, every action in mantis/actions.js against the
-   page's real controls, the connection (mantis/link.js) with its link flow and page channel, and the GPU server's
-   overlay (mantis/remote.js).
+   page's real controls, the connection (mantis/link.js) with its link flow and page channel, the GPU server's
+   overlay (mantis/remote.js) and cloud mode, objects on the GPU server (mantis/cloud.js).
 
      node tests/e2e/a_page.js <page URL> <server URL> <token file>
      node tests/e2e/a_page.js                      starts both servers itself (ports A_PAGE_PORT 8801, A_SERVER_PORT 8802)
@@ -11,7 +11,7 @@
    with a fake camera. Without WebGPU, Fast Eyes falls back to WASM and is slow: the waits here are long on purpose.
    One line per check: PASS, FAIL or SKIP (with the reason). Exit code 1 if any check failed.
 
-   Environment: A_SHOTS (folder for the three screenshots, default docs/img; "none" to skip them),
+   Environment: A_SHOTS (folder for the four screenshots, default docs/img; "none" to skip them),
    A_FIND_TIMEOUT_S (how long find_things may take to download its 127 MB text model, default 480). */
 'use strict';
 const { chromium } = require('playwright');
@@ -650,6 +650,108 @@ async function main() {
   await sleep(1500);
   check('Mantis.remote.set(false): the overlay, its tag and its numbers go, and no more frames are sent', s.off === false && !s.layer && !s.tag && s.perfHidden && !/sending frames/.test(s.chip) && detectTimes.length === sentAtOff, s);
 
+  /* =============== 8b. cloud mode: objects on the GPU server (mantis/cloud.js) =============== */
+  console.log('--- objects on the GPU server (cloud mode)');
+  s = await ev(() => [{ connected: false }, { connected: true, info: {} }, { connected: true, info: { detector: { model: 'yolo26n.pt', state: 'loading' } } },
+    { connected: true, info: { detector: { model: 'yolo26n.pt', state: 'failed' } } }, { connected: true, info: { detector: { model: 'yolo26n.pt', state: 'ready' } } }].map(x => Mantis.cloud.offer(x)));
+  check('cloud: offered only when connected and the server\'s detector is ready (not connected, no detector, loading, failed: each says why)',
+    s.map(o => o.ok).join() === 'false,false,false,false,true' && /Connect the agent first/.test(s[0].why) && /no detector/.test(s[1].why) && /still loading/.test(s[2].why) && /did not load/.test(s[3].why), s);
+  await ev(() => Mantis.link.open());
+  s = await ev(() => { const b = $('mantisCloudOn'), r = $('mantisCloudRow'), o = $('mantisRemoteRow');
+    return { has: !!b, enabled: !!b && !b.disabled, checked: !!b && b.checked, shown: !!r && r.getClientRects().length > 0, under: !!r && !!o && o.nextElementSibling === r, text: r ? r.textContent : '' }; });
+  check('cloud: its switch sits under the overlay\'s in the agent panel, offered (the stand-in has a detector) and off', s.has && s.enabled && !s.checked && s.shown && s.under && /^Objects on the (GPU server|server \(it reports no GPU\))/.test(s.text), s);
+  check('cloud: the panel says what stays in this tab (body and head, hands, depth, the stop zone) and why', /Body and head, hands, depth and the arm’s stop zone stay in this tab: they need every frame, and the network adds 170 to 370 ms/.test(s.text), s.text);
+  s = await ev(() => { const P = Mantis.cloud.predict, a = { t0: 1000, dets: [{ label: 'person', conf: 0.9, box: [0.2, 0.2, 0.2, 0.5] }, { label: 'cup', conf: 0.8, box: [0.6, 0.6, 0.1, 0.1] }] };
+    const b = { t0: 1200, dets: [{ label: 'person', conf: 0.9, box: [0.25, 0.2, 0.2, 0.5] }, { label: 'cup', conf: 0.8, box: [0.6004, 0.6, 0.1, 0.1] }] };
+    return { moving: P(a, b, 1600)[0].box, still: P(a, b, 1600)[1].box, far: P(a, b, 5000)[0].box, once: P(null, b, 1600)[0].box }; });
+  check('cloud: the motion estimate moves a box on at its speed between the last two answers (0.25 to 0.35 after 400 ms), keeps a jitter still, caps the move at one box width, and holds a box seen once',
+    near(s.moving[0], 0.35, 1e-9) && s.moving[1] === 0.2 && s.still[0] === 0.6004 && near(s.far[0], 0.45, 1e-9) && s.once[0] === 0.25, s);
+  // the page runs again, first with its own object model, so there is something to compare with
+  await run('pause_or_resume', { to: 'resume' });
+  await until(() => running && yt.running, null, 120000);
+  await ev(() => { window.__detRuns = 0; const ss = session, orig = ss.run; window.__detSess = ss; window.__detOrig = orig; ss.run = function () { window.__detRuns++; return orig.apply(this, arguments); }; });
+  const ownFrames = await until(() => Mantis.cloud.stats().frames_local >= 3, null, 120000);
+  detectMax = 0;
+  await page.click('#mantisCloudOn');
+  const serving = await until(() => Mantis.cloud.stats().state === 'serving' && lastFrame && lastFrame.T.cloud === 1, null, 60000);
+  s = await ev(() => Mantis.cloud.stats());
+  check('cloud: switched on, the server\'s boxes reach the page\'s own pipeline', ownFrames && serving && s.on, s);
+  await ev(() => Mantis.link.close());
+  // this tab's object model rests: frames go on, its detector does not run
+  let c0 = await ev(() => ({ runs: window.__detRuns, done: frames.length ? frames[frames.length - 1].doneAt : 0 }));
+  await sleep(5000);
+  s = await ev(c => { const f = frames.filter(x => x.doneAt > c.done); return { runs: window.__detRuns - c.runs, frames: f.length, cloud: f.filter(x => x.cloud).length, detInf: f.map(x => Math.round(x.detInf)) }; }, c0);
+  check('cloud: this tab\'s object model does not run while the server\'s boxes stand in (' + s.frames + ' frames in 5 s, ' + s.runs + ' detector runs)', s.frames >= 2 && s.cloud === s.frames && s.runs === 0 && s.detInf.every(v => v === 0), s);
+  // the page's object list is the server's box (the stand-in: one person at 0.3-0.7 across, 0.2-0.8 down)
+  const inList = await until(() => lastFrame.T.cloud === 1 && lastFrame.dets.length === 1 && $('kvDets').textContent === '1 (person)', null, 30000);
+  s = await ev(() => { const d = lastFrame.dets[0], W = lastFrame.W, H = lastFrame.H, st = Mantis.actions.state();
+    return d ? { name: names[d.c], cloud: !!d.cloud, box: [d.x1 / W, d.y1 / H, d.x2 / W, d.y2 / H].map(v => +v.toFixed(3)), seen: st.seen, from: st.objects_from, kv: $('kvDets').textContent } : null; });
+  check('cloud: the page\'s own object list is the server\'s box: one person, where the server put it, on the Detections line', inList && !!s && s.name === 'person' && s.cloud &&
+    near(s.box[0], 0.3, 0.005) && near(s.box[1], 0.2, 0.005) && near(s.box[2], 0.7, 0.005) && near(s.box[3], 0.8, 0.005) && s.kv === '1 (person)', s);
+  const stateSays = await until(() => { const st = Mantis.actions.state(); return st.seen.person === 1 && /^gpu server, \d+ ms old$/.test(st.objects_from); }, null, 20000);
+  s = await ev(() => { const st = Mantis.actions.state(); return [st.seen, st.objects_from]; });
+  check('cloud: the agent\'s state counts it ("seen": person 1) and says where it came from and how old it is', stateSays, s);
+  await until(() => /^Objects from the GPU server · \d+ ms old$/.test(($('mantisCloudTag') || {}).textContent || ''), null, 20000);
+  s = await ev(() => { const tg = $('mantisCloudTag'), t = id => ($(id) || {}).textContent || '';
+    return { tag: tg ? tg.textContent : '', shown: !!tg && tg.getClientRects().length > 0, inStage: !!tg && tg.parentElement === view.parentElement, st: Mantis.cloud.stats(),
+      perf: !!$('mantisCloudPerf') && !$('mantisCloudPerf').hidden, age: t('mcAge'), trip: t('mcTrip'), fr: t('mcFrame'), own: t('mcOwn'), note: t('mantisCloudPerfNote'), nums: t('mantisCloudNums'), remote: Mantis.remote.stats().on }; });
+  check('cloud: the video says where the boxes come from and how old they are', s.shown && s.inStage && /^Objects from the GPU server · \d+ ms old$/.test(s.tag), s.tag);
+  check('cloud: stats give the age (under the 1000 ms limit), the round trip and the rate', s.st.max_age_ms === 1000 && s.st.age_shown_ms > 0 && s.st.age_shown_ms <= 1000 && s.st.round_trip_ms > 0 && s.st.network_ms > 0 && s.st.results_per_s > 0, s.st);
+  check('cloud: tiles under the page\'s own: the boxes\' age, the round trip, and this tab\'s time a frame with the server\'s objects and with its own',
+    s.perf && /^\d+$/.test(s.age) && /^\d+$/.test(s.trip) && /^[\d.]+$/.test(s.fr) && /^[\d.]+$/.test(s.own) && /ms (less|more) a frame on average/.test(s.note) && /ms old when used/.test(s.nums), s);
+  check('cloud: at most three frames in flight', detectMax >= 1 && detectMax <= 3, detectMax);
+  console.log('note  cloud, this headless tab (no WebGPU): ' + s.st.frame_ms_local + ' ms a frame with its own object model (the model ' + s.st.objects_ms_local + ' ms), ' + s.st.frame_ms_cloud +
+    ' ms with the server\'s boxes; boxes ' + s.st.age_shown_ms + ' ms old when used, network ' + s.st.network_ms + ' ms, ' + s.st.results_per_s + ' a second');
+  await ev(() => $('ytStage').scrollIntoView({ block: 'center' }));
+  await sleep(400);
+  await shot('a-cloud-objects.png');
+  // stale: every answer held back 1.3 s, over the 1 s limit
+  let cmode = 'slow';
+  const downAt = [];
+  await page.route(serverOrigin + '/mantis/detect**', async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    if (cmode === 'slow') { const resp = await route.fetch(); await sleep(1300); return route.fulfill({ response: resp }); }
+    if (cmode === 'down') { downAt.push(Date.now()); return route.abort('connectionrefused'); }
+    return route.continue();
+  });
+  c0 = await ev(() => ({ late: Mantis.cloud.stats().late, expired: Mantis.cloud.stats().expired }));
+  const wentLate = await until(() => Mantis.cloud.stats().state === 'late', null, 30000);
+  let runs0 = await ev(() => window.__detRuns);
+  let ownBack = await until(r => window.__detRuns > r && !lastFrame.T.cloud, runs0, 60000);
+  s = await ev(() => ({ st: Mantis.cloud.stats(), tag: ($('mantisCloudTag') || {}).textContent || '' }));
+  check('cloud: answers that take over 1000 ms are dropped, the boxes in hand expire, and this tab\'s own object model takes over by itself, said on the video',
+    wentLate && ownBack && s.st.on && s.st.late > c0.late && s.st.expired > c0.expired && /^Objects: this tab · the server’s take \d+ ms \(limit 1000\)$/.test(s.tag) && /over the 1000 ms limit/.test(s.st.note), s);
+  cmode = 'pass';
+  const backAgain = await until(() => Mantis.cloud.stats().state === 'serving' && lastFrame.T.cloud === 1, null, 30000);
+  check('cloud: once answers come in time again, the server\'s boxes are back by themselves', backAgain, await ev(() => Mantis.cloud.stats()));
+  // the server stops answering
+  cmode = 'down';
+  const wentLost = await until(() => Mantis.cloud.stats().state === 'lost', null, 30000);
+  runs0 = await ev(() => window.__detRuns);
+  ownBack = await until(r => window.__detRuns > r && !lastFrame.T.cloud, runs0, 60000);
+  const lostAt = downAt.length;
+  await sleep(9000);
+  const asks = downAt.slice(lostAt), pgaps = asks.slice(1).map((t, i) => t - asks[i]);
+  s = await ev(() => ({ st: Mantis.cloud.stats(), tag: ($('mantisCloudTag') || {}).textContent || '', connected: Mantis.link.status.connected }));
+  check('cloud: the server stops answering: this tab\'s own object model is back on by itself, and the page says so', wentLost && ownBack && s.st.on && s.connected && /stopped answering/.test(s.st.note) && s.tag === 'Objects: this tab · the GPU server is not answering', s);
+  check('cloud: meanwhile one frame every few seconds asks again (' + pgaps.map(x => (x / 1000).toFixed(1) + ' s').join(', ') + ')', asks.length >= 2 && pgaps.every(x => x >= 2000), pgaps);
+  cmode = 'pass';
+  const backLost = await until(() => Mantis.cloud.stats().state === 'serving' && lastFrame.T.cloud === 1, null, 30000);
+  check('cloud: and when it answers again, the server\'s boxes are back', backLost, await ev(() => Mantis.cloud.stats()));
+  await page.unroute(serverOrigin + '/mantis/detect**');
+  // never on together with the comparison overlay
+  s = await ev(async () => { Mantis.remote.set(true); await new Promise(r => setTimeout(r, 1500)); return { cloud: Mantis.cloud.stats(), remote: Mantis.remote.stats().on }; });
+  check('cloud: the comparison overlay switched on turns cloud mode off (the two are never on together), and says why', !s.cloud.on && s.remote && /comparison overlay/.test(s.cloud.note), [s.cloud.on, s.remote, s.cloud.note]);
+  s = await ev(() => { const r = Mantis.cloud.set(true); return { r, remote: Mantis.remote.stats().on }; });
+  check('cloud: and switched on, cloud mode turns the overlay off', s.r === true && s.remote === false, s);
+  await until(() => Mantis.cloud.stats().state === 'serving', null, 30000);
+  runs0 = await ev(() => window.__detRuns);
+  s = await ev(() => { const r = Mantis.cloud.set(false); return { r, tag: !!($('mantisCloudTag') && $('mantisCloudTag').isConnected), perf: $('mantisCloudPerf').hidden, from: Mantis.actions.state().objects_from }; });
+  ownBack = await until(r => window.__detRuns > r && !lastFrame.T.cloud, runs0, 60000);
+  check('cloud off: the tag and the tiles go, and this tab\'s own object model runs again', s.r === false && !s.tag && s.perf && s.from === undefined && ownBack, s);
+  await ev(() => { window.__detSess.run = window.__detOrig; });
+  await run('pause_or_resume', { to: 'pause' });
+
   /* =============== 9. the page channel: an outside agent on the server's MCP endpoint =============== */
   console.log('--- the page channel');
   s = await ev(() => Mantis.link.status.info.page_channel);
@@ -773,7 +875,9 @@ async function main() {
 
   /* =============== 11. the whole run =============== */
   console.log('--- the whole run');
-  await ev(() => Mantis.link.disconnect());
+  s = await ev(() => { const was = Mantis.cloud.set(true); Mantis.link.disconnect(); const st = Mantis.cloud.stats(), again = Mantis.cloud.set(true), b = $('mantisCloudOn');
+    return { was, on: st.on, note: st.note, again, why: Mantis.cloud.stats().note, disabled: !!b && b.disabled }; });
+  check('cloud: disconnecting turns it off and says so; not connected, it cannot be turned on', s.was === true && !s.on && /disconnected/.test(s.note) && s.again === false && /Connect the agent first/.test(s.why) && s.disabled, s);
   await run('stop_camera', {});
   check('the token was never in an address or in the console', tokenLeaks.length === 0, tokenLeaks.slice(0, 3));
   check('every request to the server but /health carried the token in its header', serverReqs.filter(q => q.path !== '/health' && q.method !== 'OPTIONS').every(q => q.auth) && serverReqs.filter(q => q.path === '/health').every(q => !q.auth), serverReqs.filter(q => (q.path !== '/health') !== q.auth && q.method !== 'OPTIONS').slice(0, 3));
