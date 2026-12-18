@@ -13,7 +13,9 @@
           the card's buttons, and the MantisClaw scripts, by absolute path;
        7. the webcam never starts by itself: the magic windows (Fig. 2c, 5a) start head tracking unasked only after
           the webcam was started on this page in this visit, and otherwise show a red "Start my webcam" button (its
-          style is last in <head>); the webcam is not reopened from the last visit (restoreSession).
+          style is last in <head>); the webcam is not reopened from the last visit (restoreSession);
+       8. cloud mode ("Objects on the GPU server", mantis/cloud.js): in processFrame, one marked branch takes the
+          server's boxes in place of the object model's while cloud.js says the server keeps up, and its script tag.
      To update: copy the newer Fast Eyes index.html and make the same edits. -->
 <html lang="en">
 <head>
@@ -2046,8 +2048,17 @@ async function processFrame(src, sw, sh) {
     // frame never pays for both (detector and depth alternate when depth runs every 2nd or 3rd frame).
     const skipDet = worldNow && lastDet && world.mod.depthDue();
     const detOff = worldNow && active === 'yt' && !$('s1Det').checked;   // §1's Objects switch off: no detector at all
+    // MantisClaw cloud mode (mantis/cloud.js, "Objects on the GPU server"): while the server keeps up, its boxes stand in
+    // for this tab's object model, which then does not run (none when its last ones are too old). null: the model runs.
+    const cloud = !detOff && window.Mantis && Mantis.cloud ? Mantis.cloud.take(W, H) : null;
     let lb, dets, vis, memDet = null;
     if (detOff) { const r = Math.min(IW / W, IH / H); lb = { r, dx: Math.floor((IW - Math.round(W * r)) / 2), dy: Math.floor((IH - Math.round(H * r)) / 2) }; dets = []; vis = []; lastDet = null; maskSrc = null; maskGeom = null; T.detPre = 0; T.detSkipped = 1; }
+    else if (cloud) {                                              // MantisClaw cloud mode: the server's boxes, no masks
+      const r = Math.min(IW / W, IH / H); lb = { r, dx: Math.floor((IW - Math.round(W * r)) / 2), dy: Math.floor((IH - Math.round(H * r)) / 2) };
+      dets = cloud.dets.slice(0, disp.top); memDet = worldNow ? { hi: dets.slice(0, MEM_HI_MAX), lo: [] } : null; maskSrc = null; maskGeom = null;
+      vis = smoothDets(dets, disp.smooth && running && !(active === 'main' && replay)); if (cloud.old) for (const v of vis) v.held = true;   // old boxes drawn faded
+      lastDet = worldNow ? { lb, dets, vis } : null; T.nBoxes = dets.length; T.cloud = 1; T.cloudAge = cloud.age;
+    }
     else if (skipDet) { ({ lb, dets, vis } = lastDet); T.detPre = 0; T.detSkipped = 1; }
     else {
       lb = letterbox(snap, W, H);
@@ -2073,7 +2084,7 @@ async function processFrame(src, sw, sh) {
                                                               cbase: kind === 'prompt' ? (4 + K) * N : 0, k4: IW / PROTO, lb, n: N } : null;
     }
 
-    if (worldNow) await world.mod.frame(snap, W, H, T, { dets, names, fresh: !skipDet || detOff, maskHit, hi: memDet && memDet.hi, lo: memDet && memDet.lo });   // pose, depth, calibration, lift, objects (times in T.w*)
+    if (worldNow) await world.mod.frame(snap, W, H, T, { dets, names, fresh: cloud ? cloud.fresh : !skipDet || detOff, maskHit, hi: memDet && memDet.hi, lo: memDet && memDet.lo });   // pose, depth, calibration, lift, objects (times in T.w*)
     if (worldNow && hands.mod && $('wHands').checked && world.mod.stats().people > 0 && (++hands.tick % 3 === 0)) {   // fingers: every 3rd frame, only with a person in view
       t = now(); try { hands.lastMain = hands.mod.detect(snap, W, H); world.mod.setHands(hands.lastMain); } catch (e) { hands.err = e.message || String(e); } T.wHands = now() - t;
     }
@@ -4866,6 +4877,8 @@ document.addEventListener('click', function (e) {
   try { history.replaceState(history.state, '', location.pathname + location.search + (id ? '#' + encodeURIComponent(id) : '')); } catch (err) { /* the address bar stays as it was */ }
 });
 </script>
+<!-- MantisClaw cloud mode, "Objects on the GPU server": mantis/cloud.js, called from processFrame above. -->
+<script src="/mantisclaw/mantis/cloud.js?v=2026-12-17c"></script>
 <!-- The MantisClaw card's buttons. The first two open the connect panel on their tab (the Colab tab says what to do there
      and links the notebook). Mantis is looked up at the click, so a script that did not load only costs its own button.
      Messages are set as text. -->

@@ -23,6 +23,7 @@ refuses anything that is not on it. The model runs on your own machine or on a C
 `<base href="/fast-eyes/">` so that every model, mesh, media file and module still loads from the Fast Eyes site on the
 same origin (nothing heavy is copied here), the MantisClaw stylesheet, and the MantisClaw scripts loaded by absolute
 path (`/mantisclaw/mantis/*.js`). Because of the base tag, in-page `#anchor` links are handled by a small click handler.
+One marked branch in its object pipeline (`processFrame`) lets cloud mode stand in for the object model (below).
 
 Everything MantisClaw adds lives under one global, `window.Mantis`.
 
@@ -101,6 +102,42 @@ the tab and the page uses their results. Under the page's own timing tiles it sh
 like is compared with like: the server's YOLO inference, the round trip, the time between two results from the server
 (its frames a second in small print) and the time between two frames of the tab's own models (likewise), with a line
 saying that the server runs only YOLO.
+
+### mantis/cloud.js: cloud mode, objects on the GPU server
+
+```js
+Mantis.cloud.set(on)                 // "Objects on the GPU server": the server's boxes stand in for this tab's object model
+Mantis.cloud.stats()                 // {on, state, age_ms, age_shown_ms, network_ms, round_trip_ms, results_per_s, late, expired,
+                                     //  frame_ms_cloud, frame_ms_local, objects_ms_local, saved_ms, ...}
+Mantis.cloud.take(W, H)              // processFrame's hook: {dets, fresh, age, old} in the frame's pixels, or null
+Mantis.cloud.offer(status)           // {ok, why}: connected, and the server's detector ready
+Mantis.cloud.predict(prev, last, t)  // the motion estimate, a plain function
+```
+
+A second switch under the overlay's, offered while the page is connected and the server's detector is ready. While
+it is on and the server keeps up, `index.html`'s `processFrame` does not run the object model: one marked branch takes
+`take()`'s boxes as the frame's detections (no masks), so the labels, the 3D view's things and the arm's targets, the
+Detections line and `Mantis.actions.state().seen` all come from the server, and `state().objects_from` says so
+(`"gpu server, 240 ms old"`). The server's names are mapped to the page's (`teddy bear` is `teddy`); a name the page's
+list lacks is added at its end. Named things (`find_things`) are served when each one, or its last word, is one of the
+server's 80 kinds or a common name for one; screen buttons never are. Body and head pose, hands, depth and the arm's
+stop zone always stay in the tab.
+
+Latency: each frame is stamped when it is grabbed (packed at once with `toDataURL`; `toBlob` waits for spare time a
+busy tab does not have). The boxes in hand are used until they are `MAX_AGE_MS` (1000) old, faded after `FADE_MS`
+(500), and moved on between answers by their speed between the last two answers (a box that moved more than a
+twentieth of its size; at most one box size and 1000 ms ahead). Three frames are in flight, a third of the round trip
+apart (at most 15 a second, at least 2, no faster than the tab's own frames). The server keeps up while its answers
+are in time: under 1000 ms old as the tab reads them, or else by the network's own time for them (resource timing)
+plus the packing, so a tab that reads answers late is not mistaken for a slow server. While it keeps up the object
+model rests, and a frame whose boxes are all too old shows none. States: `serving`, `waiting` (just on), `late`
+(answers take over 1000 ms), `lost` (none, or errors), `loading` (the server's detector), `idle` (nothing analysed),
+`unsuited`, `off`. After 1.5 s of `late` or `lost` the tab's own model takes over by itself and the tag on the video
+says why; one frame every 2.5 s keeps asking, and the first answer in time brings the server's boxes back. The
+comparison overlay and cloud mode are never on together; disconnecting, or a link to another server, turns cloud mode
+off. The page's timing window restarts when the boxes change hands; cloud.js keeps its own 30-frame averages of the
+tab's frame time with each source, which the tiles under section 1's timings show. The plan for the next parts is in
+`docs/CLOUD_MODE.md`.
 
 ### mantis/cursor.js, mantis/chat.js, mantis/agent.js
 

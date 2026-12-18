@@ -480,9 +480,11 @@
     const r = page(() => Mantis.remote.stats(), null);                 // the GPU server's own boxes, when frames go to it
     if (r && r.on) s.gpu_server = { detecting: true, fps: isNum(r.fps) ? r.fps : null,
       seen: Object.fromEntries(count(Object.entries(r.seen || {}).map(([k, v]) => [short(k, 24), isNum(v) ? v : 0])).slice(0, 6)) };
+    const c = page(() => Mantis.cloud.stats(), null);                  // cloud mode: "seen" is the GPU server's boxes, this old
+    if (c && c.on) s.objects_from = c.state !== 'serving' ? 'this tab' : isNum(c.age_ms) ? `gpu server, ${Math.round(c.age_ms)} ms old` : 'gpu server, none recent enough';
     const size = () => JSON.stringify(s).length;
     if (size() > 1400) { s.arm.says = short(s.arm.says, 40); s.seen = Object.fromEntries(top.slice(0, 5)); if (s.gpu_server) s.gpu_server.seen = {}; }
-    if (size() > 1400) { s.arm.says = ''; s.seen = Object.fromEntries(top.slice(0, 2)); delete s.finding; delete s.gpu_server; }
+    if (size() > 1400) { s.arm.says = ''; s.seen = Object.fromEntries(top.slice(0, 2)); delete s.finding; delete s.gpu_server; delete s.objects_from; }
     return s;
   }
 
