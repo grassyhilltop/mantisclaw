@@ -77,9 +77,16 @@ A link from the notebook looks like `https://grassyhilltop.github.io/mantisclaw/
 fragment never reaches a web server. The page reads it, removes it from the address bar, shows the address it is about
 to use and waits for one click before connecting. The token is kept in `sessionStorage` only.
 
-The connect panel offers two ways to get a server: **This computer** (the commands to start Ollama and the server on
-`http://127.0.0.1:8765`) and **A Colab GPU** (opens
-`https://colab.research.google.com/github/grassyhilltop/mantisclaw/blob/main/colab/mantisclaw_colab.ipynb`).
+The connect panel (`Mantis.link.open(tab)`, tab `"colab"`, `"local"` or `"sandbox"`) offers two ways to get a server:
+**A Colab GPU** (a click on that tab also opens
+`https://colab.research.google.com/github/grassyhilltop/mantisclaw/blob/main/colab/mantisclaw_colab.ipynb` in a new
+tab, with `noopener`, as its "Open the notebook in Colab" button does) and **This computer** (the commands to start
+Ollama and the server on `http://127.0.0.1:8765`). Once connected, its first tab is **This server** (what the server
+reports, the switch for detection on the GPU, Disconnect). A third tab, **A sandboxed agent**, shows how to put an
+OpenClaw agent inside an NVIDIA NemoClaw / OpenShell sandbox in front of the same server: an "Open a GitHub Codespace"
+button (`https://codespaces.new/grassyhilltop/mantisclaw?quickstart=1`), `tools/sandbox_up.sh <address>` and the
+`nemoclaw mantis agent ...` command ready to copy with the connected server's address filled in, and a "Copy token"
+button that puts the token on the clipboard only when clicked (it is never written into the panel).
 
 ### mantis/remote.js
 
@@ -89,7 +96,11 @@ Mantis.remote.stats()                // {fps, round_trip_ms, infer_ms, sent, mod
 ```
 
 Draws the server's boxes on its own overlay canvas above the video, in a different colour and labelled as coming from
-the GPU server, and shows the three numbers beside the page's own timings so the two can be compared.
+the GPU server ("GPU server, YOLO only"). The server runs only that one detector; the page's own models keep running in
+the tab and the page uses their results. Under the page's own timing tiles it shows four more, all in milliseconds so
+like is compared with like: the server's YOLO inference, the round trip, the time between two results from the server
+(its frames a second in small print) and the time between two frames of the tab's own models (likewise), with a line
+saying that the server runs only YOLO.
 
 ### mantis/cursor.js, mantis/chat.js, mantis/agent.js
 
@@ -97,24 +108,68 @@ the GPU server, and shows the three numbers beside the page's own timings so the
 Mantis.cursor.show(label)            // the labelled arrow, after tiny-ai's "bring your own AI" cursor
 Mantis.cursor.moveTo(target, {note}) // -> Promise   target: Element or {x, y} in document coordinates
 Mantis.cursor.say(text, {tone})      // speech bubble at the cursor; tone: "error" | "thinking" | "note"
-Mantis.cursor.dock()                 // back to its resting place: the top left corner of the window
+Mantis.cursor.dock()                 // back to its resting place: the top right corner, or where a person dragged it
+Mantis.cursor.resetSpot()            // the resting place back to the top right corner (also: double-click the cursor)
 Mantis.cursor.on("aim", fn)          // the cursor is about to land on a control (the input steps aside)
+Mantis.cursor.on("place" | "moved", fn) // set down at its resting place (x, y in window pixels) / dragged or put back
 Mantis.chat.open() / .close()        // tap the cursor: a small input with a microphone button (Web Speech API)
 Mantis.agent.handle(text)            // one turn: link.chat -> for each allowed action: cursor.moveTo, actions.run
 Mantis.agent.remote(event)           // -> Promise<{ok, detail}>   one action that arrived through the server's /mcp
 Mantis.agent.practice(on)            // keyword matching in the page, no model and no request; off once connected
 Mantis.agent.examples()              // up to 8 things to say, built from the manifest and the page's state
+Mantis.agent.demo()                  // {text, title} or null: a request that ends in a refusal, offered as a safety demo
+Mantis.agent.presence()              // who is in the room: [{id, kind: "mantis"|"mcp", name, state, ...}], the badges
 Mantis.agent.ledger                  // [{t, kind: "did"|"refused"|"said"|"error", name, args, rule, reason, detail, by}]
 Mantis.agent.turns                   // the same, grouped by request, with the speed of each
 Mantis.agent.exportLedger()          // the ledger as JSON ("Copy as JSON" in the panel)
 Mantis.agent.speed                   // the last turn: model, tokens a second, server time, round trip, GPU, guard
-Mantis.agent.on("start"|"end"|"queued"|"mode", fn)
+Mantis.agent.on("start"|"end"|"queued"|"mode"|"wait"|"presence", fn)
 ```
 
-The cursor rests in the top left corner of the window, just above the MantisClaw card's title at the top of the page,
-and stays there (position: fixed) as the page scrolls. A tap on it, or `/`, opens the input right under it; on a phone
-(640 px wide or less) the input opens at the bottom, above the on-screen keyboard. Once per page load the cursor glides
-in from just off the top-left edge (0.8 s, a CSS animation; none with reduced motion), so a newcomer sees it is alive.
+The cursor rests in the top right corner of the window, in the band above the MantisClaw card, just left of the
+presence badges and the connection chip that share that corner (on a narrow window the chip moves to the bottom edge
+and the badges keep the corner), and stays there (position: fixed) as the page scrolls. When the corner's contents
+change width (connecting, a new name on the cursor) it glides to its new place (a jump with reduced motion). A person
+can drag the resting cursor anywhere: a press that moves less than 5 px (10 px with a finger) is a tap, anything more
+moves it; the place is kept in `localStorage` (`mantis.cursor.spot`, distances from the nearest edges), kept whole inside
+the window when it changes size, and dropping it near the corner, double-clicking it, or the input's "back to the
+corner" button puts it back. A tap on it, or `/`, opens the input beside it (below it, or above it when it rests low in
+the window, hanging towards the middle of the window); on a phone (640 px wide or less) the input opens at the bottom,
+above the on-screen keyboard. Once per page load the cursor glides in from just off the top-right edge (0.8 s, a CSS
+animation; none with reduced motion), so a newcomer sees it is alive. Its arrow has a 1.6 px white edge, as a system
+pointer has, so it reads over video.
+
+**The input** is a frosted panel (`backdrop-filter`, the card colour at 86% in the light theme and 92% in the dark one,
+so every text keeps 4.5 : 1 over any background; solid where the browser has no backdrop-filter or the reader asked for
+less transparency). Header: "Mantis" and the model as people say it ("Nemotron 3.5 Bolt E2B · T4"; the exact name in
+the title), the speaker toggle and close. Then the exchanges, a list that scrolls (newest at the bottom, kept in view
+unless the reader scrolled up, faded at an edge with more, "Latest" to jump back); under each answer a quiet line with
+tokens a second and the round trip that opens, on a click, to the full readout. Then the field: it grows with the text
+up to 160 px and then scrolls; Enter sends, Shift+Enter is a new line; the field pops and ripples once each time the
+input opens (not with reduced motion). Under it the microphone, the push-to-talk hint and send. Last, up to 5 light
+suggestions and the safety demo: a shield, the words and "should be refused" (`Mantis.agent.demo()`: "pick up the teddy"
+with a model, which a model sends as `arm_skill {pick_up, teddy}` and the page refuses unless it sees a teddy near the
+simulated arm; "set confidence to 2" in practice mode, which the page's check refuses as rule G6).
+
+**Waiting.** While the model works the input says "Thinking…"; after 1.5 s a spinner and the seconds, and for the first
+request to a server (whose model is then being loaded onto the GPU) "Warming up the model on the GPU… (the first request
+can take up to a minute)". With the input closed the bubble at the cursor says the same.
+
+**Push to talk.** Hold the key left of 1 (`KeyboardEvent.code` "Backquote", whatever the layout prints on it) to talk,
+let go to send: listening goes on through pauses while the key is down (`continuous` recognition). No browser shortcut
+uses that key and Fast Eyes does not (Space stops its arm, Alt opens a menu on Windows, Ctrl+Space switches the input
+language on a Mac). In a text field it stays a character, except in the input itself with Ctrl held. The hint beside
+the microphone says which; where the browser has no speech recognition neither is shown and the key says why.
+
+**Voice out** (off until the speaker button is pressed) uses `speechSynthesis` with the most natural voice the browser
+offers for the page's language (a name with Natural, Neural, Premium or Enhanced, then Chrome's "Google US English" or
+Apple's "Samantha"; never Apple's novelty voices), at rate 1.05. No cloud speech service.
+
+**Presence badges.** While a server is connected, round badges in the top right corner, left of the connection chip, say
+who is in the room, as in Google Docs: Mantis (its arrow on green, with a dot: idle, thinking, acting) and each outside
+agent that acted through MCP in the last 10 minutes (its initial, the name it gave, "via MCP"). Hovering or focusing one
+says what it is (the model and the GPU, or how it came in and when it last acted); a click on Mantis's opens the input,
+on another's the ledger. A short toast under the badges says when one arrives.
 
 Also exported: `Mantis.actions.check(name, args)` (the page's own copy of the guard's rules, run before every action,
 whoever asked for it), `Mantis.link.open()` / `.close()` (the connect panel), and for the tests `Mantis.agent.match`,
@@ -134,6 +189,10 @@ followed by "via MCP" ("Outside agent" if it gave none), and the ledger line say
 The page cannot know what that client is or where it runs, so it does not claim it is sandboxed. That guarantee comes
 from where you run the client (see below). Reading the event channel never removes events: the server keeps the newest
 500, so a second reader cannot hide refusals from the page. A result is taken only for a call that is still waiting.
+What was asked before the page listened is never carried out late: the first answer of a new connection is carried out
+only if the server held it back waiting for something new for at least 1.5 s (`waited_ms` in the answer; with an
+older server that does not send it, the browser's network timing, which also counts time the page was too busy to take
+the answer in).
 An operator who denies an action in OpenShell (`--deny-tool`) must deny `mantis_do` too, because it carries any action's
 name in its arguments; `tools/sandbox_up.sh` does both. One token covers the page, MCP and `/v1` (see Limits in the
 README).

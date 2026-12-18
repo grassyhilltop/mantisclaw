@@ -595,14 +595,16 @@ class H(BaseHTTPRequestHandler):
         if path == "/mantis/events":                     # the page waits here for actions an MCP agent asked for
             q = dict(p.split("=", 1) for p in self.path.split("?", 1)[1].split("&") if "=" in p) if "?" in self.path else {}
             after = int(q.get("after", 0) or 0)
-            PAGE["seen"] = time.time()
-            end = time.time() + 20
+            PAGE["seen"] = t0 = time.time()
+            end = t0 + 20
             with QCOND:                                  # reading takes nothing away (see QUEUE_MAX)
                 while not (QUEUE and QUEUE[-1]["id"] > after) and time.time() < end:
                     QCOND.wait(timeout=end - time.time())
                 out = [c for c in QUEUE if c["id"] > after]
             PAGE["seen"] = time.time()
-            return self.send_json(200, {"events": out})
+            # waited_ms: how long this answer was held back waiting for something new. The page tells requests made
+            # before it listened (answered at once) from new ones by it; its own clock cannot, while it is busy.
+            return self.send_json(200, {"events": out, "waited_ms": round((PAGE["seen"] - t0) * 1000)})
         if path.startswith("/v1/"):
             return self.passthrough(None)
         if path == "/mcp":                               # no server-to-client stream is offered (allowed by the MCP spec)

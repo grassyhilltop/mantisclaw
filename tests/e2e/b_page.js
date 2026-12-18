@@ -102,8 +102,10 @@ const BOXES = () => {
   const c = document.querySelector(".mantis-cursor"), svg = box(c.querySelector("svg")), flag = box(c.querySelector(".mantis-flag"));
   return { w: innerWidth, h: innerHeight, cursor: { l: Math.min(svg.l, flag.l), r: Math.max(svg.r, flag.r), t: Math.min(svg.t, flag.t), b: Math.max(svg.b, flag.b) },
            head: box(document.querySelector(".mantis-ledger-head")), body: box(document.querySelector(".mantis-ledger-body")),
-           chat: box(document.getElementById("mantisChat")), chip: box(document.getElementById("mantisLinkChip")), panel: box(document.getElementById("mantisLinkPanel")) };
+           chat: box(document.getElementById("mantisChat")), chip: box(document.getElementById("mantisLinkChip")), panel: box(document.getElementById("mantisLinkPanel")),
+           badges: box(document.getElementById("mantisBadges")) };
 };
+const settled = (page) => page.waitForFunction(() => Mantis.cursor.state().docked && !Mantis.cursor.state().flying && !Mantis.cursor.el.getAnimations().length, null, { timeout: 10000 }).catch(() => {});
 /* The resting cursor at the top of the page, beside what it must leave clear: the card's title, text and buttons, the
    connection chip and the page's heading. "tap" adds the invisible pad round the arrow that takes taps. */
 const TOP_OF_PAGE = () => {
@@ -114,10 +116,10 @@ const TOP_OF_PAGE = () => {
   return { w: innerWidth, h: innerHeight, scrollY: scrollY, docked: Mantis.cursor.state().docked, cursor: seen,
            tap: { l: Math.min(seen.l, hit.l), r: Math.max(seen.r, hit.r), t: Math.min(seen.t, hit.t), b: Math.max(seen.b, hit.b) },
            leave: { title: q("#mantisIntroHead"), text: q("#mantisIntro p"), colab: q("#mantisIntroColab"), local: q("#mantisIntroLocal"),
-                    practice: q("#mantisIntroPractice"), chip: q("#mantisLinkChip"), heading: q("header h1") } };
+                    practice: q("#mantisIntroPractice"), chip: q("#mantisLinkChip"), heading: q("header h1"), badges: q("#mantisBadges") } };
 };
-const restsClear = (tp) => tp.docked && tp.scrollY === 0 && tp.cursor.l >= 0 && tp.cursor.t >= 0 && tp.cursor.r <= tp.w / 2 && tp.cursor.b <= tp.h / 2 &&
-  ["title", "text", "colab", "local", "practice", "chip", "heading"].every((k) => !!tp.leave[k] && apart(tp.tap, tp.leave[k]));
+const restsClear = (tp) => tp.docked && tp.scrollY === 0 && tp.cursor.l >= tp.w / 2 && tp.cursor.r <= tp.w && tp.cursor.t >= 0 && tp.cursor.b <= tp.h / 2 &&
+  ["title", "text", "colab", "local", "practice", "chip", "heading"].every((k) => !!tp.leave[k] && apart(tp.tap, tp.leave[k])) && (!tp.leave.badges || apart(tp.tap, tp.leave.badges));
 /* The page's own controls whose middle lies under one of our pieces, at several places down the page. */
 const COVERED = async () => {
   const ours = "#mantisLayer, #mantisChat, .mantis-ledger";
@@ -175,11 +177,11 @@ async function main() {
     let bx = await page.evaluate(BOXES);
     const area = (b) => (b.r - b.l) * (b.b - b.t);
     const share = (area(bx.cursor) + area(bx.head)) / (bx.w * bx.h);
-    check("real page, 1440 x 860, at rest: the cursor sits in the top left corner and the ledger's button in the bottom left, together under 1% of the window",
-          bx.chat === null && bx.body === null && bx.cursor.l >= 0 && bx.cursor.l < 30 && bx.cursor.t >= 0 && bx.cursor.b < 60 && bx.head.r < 240 && bx.head.t > bx.h - 60 && share < 0.01 &&
-          (!bx.chip || (apart(bx.cursor, bx.chip) && apart(bx.head, bx.chip))), [bx, share]);
+    check("real page, 1440 x 860, at rest: the cursor sits in the top right corner just left of the connection chip, the ledger's button in the bottom left, together under 1% of the window",
+          bx.chat === null && bx.body === null && !!bx.chip && bx.cursor.r <= bx.chip.l && bx.chip.l - bx.cursor.r <= 30 && bx.cursor.l > bx.w / 2 && bx.cursor.t >= 0 && bx.cursor.b < 60 &&
+          bx.head.r < 240 && bx.head.t > bx.h - 60 && share < 0.01 && apart(bx.cursor, bx.chip) && apart(bx.head, bx.chip), [bx, share]);
     let tp = await page.evaluate(TOP_OF_PAGE);
-    check("real page, 1440 x 860, top of the page: the resting cursor is in the top left quarter of the window, above the MantisClaw card, and covers none of the card's title, text or buttons, the connection chip or the page's heading",
+    check("real page, 1440 x 860, top of the page: the resting cursor is in the top right quarter of the window, above the MantisClaw card, and covers none of the card's title, text or buttons, the connection chip or the page's heading",
           restsClear(tp) && tp.cursor.b <= tp.leave.title.t && tp.cursor.b <= tp.leave.colab.t, tp);
     let cov = await page.evaluate(COVERED);
     check("real page, 1440 x 860, at rest: none of the page's controls at the top of the page lies under the cursor or the ledger's button, and down the whole page under 5% do (" +
@@ -188,18 +190,19 @@ async function main() {
 
     let st = await page.evaluate(() => ({ card: document.getElementById("mantisIntro").textContent.replace(/\s+/g, " "), flag: document.querySelector(".mantis-flag .mantis-name").textContent,
                                            opacity: getComputedStyle(document.querySelector(".mantis-cursor")).opacity }));
-    check("real page, at rest: the card says how to talk to the agent (the green Mantis cursor at the top left, or /), and the cursor says 'not connected', at full opacity, until something can answer",
-          /tap the green Mantis cursor at the top left, or press \/\./.test(st.card) && !/bottom right/.test(st.card) && st.flag === "Mantis \u00b7 not connected" && st.opacity === "1", st);
+    check("real page, at rest: the card says how to talk to the agent (the green Mantis cursor at the top right, or /), and the cursor says 'not connected', at full opacity, until something can answer",
+          /tap the green Mantis cursor at the top right, or press \/\./.test(st.card) && !/top left|bottom right/.test(st.card) && st.flag === "Mantis \u00b7 not connected" && st.opacity === "1", st);
     await page.evaluate(() => Mantis.chat.open());
     await sleep(300);
     st = await page.evaluate(() => {
-      const n = document.querySelector("#mantisChat .mantis-need");
+      const n = document.querySelector("#mantisChat .mantis-need"), d = document.querySelector("#mantisChat .mantis-chip.mantis-demo");
       return { need: n.textContent, buttons: [...n.querySelectorAll("button")].filter((b) => !b.hidden).map((b) => b.textContent),
-               chips: [...document.querySelectorAll("#mantisChat .mantis-chip")].map((b) => b.textContent), names: Mantis.actions.manifest().actions.map((a) => a.name) };
+               chips: [...document.querySelectorAll("#mantisChat .mantis-chip:not(.mantis-demo)")].map((b) => b.textContent), names: Mantis.actions.manifest().actions.map((a) => a.name),
+               demo: d ? d.querySelector(".mantis-demo-text").textContent + " | " + d.querySelector(".mantis-demo-tag").textContent : "" };
     });
-    check("real page: the input offers Connect and Practice mode, and 6 to 8 chips built from the real manifest",
-          /agent server/.test(st.need) && st.buttons.join("|") === "Connect|Practice mode" && st.chips.length >= 6 && st.chips.length <= 8 &&
-          st.names.includes("set_depth") && st.chips.some((c) => /depth map/.test(c)) && st.chips.includes("find the cups") && st.chips.includes("pick up the teddy"), st);
+    check("real page: the input offers Connect and Practice mode, 4 or 5 suggestions built from the real manifest, and the safety demo 'pick up the teddy', marked 'should be refused'",
+          /agent server/.test(st.need) && st.buttons.join("|") === "Connect|Practice mode" && st.chips.length >= 4 && st.chips.length <= 5 &&
+          st.names.includes("set_depth") && st.chips.some((c) => /depth map/.test(c)) && st.chips.includes("find the cups") && st.demo === "pick up the teddy | should be refused", st);
 
     await page.locator("#mantisChat .mantis-need button").first().click();
     await sleep(400);
@@ -212,8 +215,8 @@ async function main() {
                step: (document.getElementById("mantisLinkColabLink") || {}).textContent || "", alt: alt ? alt.textContent : "",
                fieldsAfter: !!alt && !!u && alt.contains(u) && !!(document.getElementById("mantisLinkColabLink").compareDocumentPosition(alt) & Node.DOCUMENT_POSITION_FOLLOWING) };
     });
-    check("real page: the connect panel, opened with no earlier choice, shows 'A Colab GPU' first and selected, then 'This computer'",
-          st.tabs.join("|") === "A Colab GPU*|This computer", st.tabs);
+    check("real page: the connect panel, opened with no earlier choice, shows 'A Colab GPU' first and selected, then 'This computer' and 'A sandboxed agent'",
+          st.tabs.join("|") === "A Colab GPU*|This computer|A sandboxed agent", st.tabs);
     check("real page: the Colab tab says the link from the notebook is enough (click it, click Connect, 'That is all', nothing to copy or paste), and the address and token fields come after it, marked as only needed if the link will not open in this browser",
           /[Cc]lick (it|the link)[^:]*: this page opens and asks to connect to your server\. Click Connect\. That is all: .*nothing to copy or paste/.test(st.step) &&
           /^Optional: only if the link will not open in this browser/.test(st.alt) && /paste the address and the token that step 4 prints under the link/.test(st.alt) && st.fieldsAfter, st);
@@ -227,18 +230,21 @@ async function main() {
     await page.locator("#mantisChat .mantis-need .mantis-quiet").click();
     await sleep(400);
     st = await page.evaluate(() => {
-      const m = Mantis.actions.manifest(), chips = [...document.querySelectorAll("#mantisChat .mantis-chip")].map((b) => b.textContent);
+      const m = Mantis.actions.manifest(), chips = [...document.querySelectorAll("#mantisChat .mantis-chip:not(.mantis-demo)")].map((b) => b.textContent);
+      const d = document.querySelector("#mantisChat .mantis-chip.mantis-demo"), demo = d ? d.querySelector(".mantis-demo-text").textContent : "";
+      const ok = (text) => { const calls = Mantis.agent.match(text, m); return calls.length > 0 && calls.every((c) => Mantis.actions.check(c.name, c.args).allow); };
       return { on: Mantis.agent.practiceOn, line: document.querySelector("#mantisChat .mantis-need span").textContent, flag: document.querySelector(".mantis-flag .mantis-name").textContent, chips: chips,
-               doable: chips.map((text) => { const calls = Mantis.agent.match(text, m); return calls.length > 0 && calls.every((c) => Mantis.actions.check(c.name, c.args).allow); }) };
+               doable: chips.map(ok), demo: demo, demoDoable: demo ? ok(demo) : null };
     });
-    check("real page, practice mode: labelled '" + PRACTICE + "', 6 to 8 chips, each one a request the real page's own check accepts",
-          st.on && st.line === PRACTICE && st.flag === "Mantis \u00b7 practice mode" && st.chips.length >= 6 && st.chips.length <= 8 && st.doable.every(Boolean), st);
+    check("real page, practice mode: labelled '" + PRACTICE + "', 4 or 5 suggestions, each one a request the real page's own check accepts, and the safety demo 'set confidence to 2', which it refuses",
+          st.on && st.line === PRACTICE && st.flag === "Mantis \u00b7 practice mode" && st.chips.length >= 4 && st.chips.length <= 5 && st.doable.every(Boolean) &&
+          st.demo === "set confidence to 2" && st.demoDoable === false, st);
     await shot(page, "agent-practice-1440.png");
 
     await watchArrivals(page);
     let n0 = await page.evaluate(() => Mantis.agent.turns.length);
     const before = await page.evaluate(() => ({ conf: document.getElementById("s1Conf").value, state: Mantis.actions.state().confidence }));
-    await page.locator("#mantisChat .mantis-chip", { hasText: /confidence/ }).click();
+    await page.locator("#mantisChat .mantis-chip:not(.mantis-demo)", { hasText: /confidence/ }).click();
     await turnDone(page, n0);
     let turn = await lastTurn(page);
     let arr = await page.evaluate(() => window.__arrivals.slice());
@@ -261,6 +267,16 @@ async function main() {
     const two = await page.evaluate(() => ({ hands: document.getElementById("s1Hands").checked, view: document.getElementById("wViewMode").value }));
     check("real page, practice mode: 'hide hands and view from above' presses the real hands switch and the real 3D view menu",
           turn.entries.filter((e) => e.kind === "did").map((e) => e.name).sort().join() === "set_hands,set_view" && two.hands === false && two.view === "top", [turn.entries, two]);
+    {
+      const n = await page.evaluate(() => Mantis.agent.turns.length), conf = await page.evaluate(() => document.getElementById("s1Conf").value);
+      await page.evaluate(() => { Mantis.agent.openLedger(false); Mantis.chat.open(); });
+      await page.locator("#mantisChat .mantis-chip.mantis-demo").click();
+      await turnDone(page, n);
+      const tn = await lastTurn(page), r0 = tn.entries.find((e) => e.kind === "refused");
+      check("real page, practice mode: the safety demo chip is refused by the real page's own check (set_confidence 2, rule G6), and the slider stays where it was",
+            tn.text === "set confidence to 2" && !!r0 && r0.name === "set_confidence" && r0.rule === "G6" && r0.checked === "page" && !tn.entries.some((e) => e.kind === "did") &&
+            (await page.evaluate(() => document.getElementById("s1Conf").value)) === conf, tn.entries);
+    }
     check("real page, practice mode made no request to the agent server", outside.length === 0, outside);
 
     /* ---------- the real link.js, against the keyword stand-in server ---------- */
@@ -268,10 +284,57 @@ async function main() {
     await sleep(300);
     st = await page.evaluate(() => ({ connected: Mantis.link.status.connected, practice: Mantis.agent.practiceOn, flag: document.querySelector(".mantis-flag .mantis-name").textContent }));
     turn = await ask(page, "set confidence 0.3");
-    const head = await page.evaluate(() => document.querySelector("#mantisChat .mantis-head-speed").innerText);
-    check("real page: connecting through the real connect code turns practice mode off; 'set confidence 0.3' goes to the server and moves the real slider; the header shows the speed",
+    const head = await page.evaluate(() => { const all = document.querySelectorAll("#mantisChat .mantis-meta"), m = all[all.length - 1];
+      return { model: document.querySelector("#mantisChat .mantis-head-model").innerText, meta: m ? m.querySelector("summary").textContent : "", full: m ? m.querySelector(".mantis-speed").textContent : "" }; });
+    check("real page: connecting through the real connect code turns practice mode off; 'set confidence 0.3' goes to the server and moves the real slider; the header names the model, and the answer's speed is under it",
           st.connected && st.practice === false && st.flag === "Mantis \u00b7 AI" && turn.mode === "model" && turn.entries.some((e) => e.kind === "did" && e.name === "set_confidence") &&
-          parseFloat(await page.evaluate(() => document.getElementById("s1Conf").value)) === 0.3 && /model fake/.test(head) && /round trip/.test(head) && /server/.test(head), [st, turn, head]);
+          parseFloat(await page.evaluate(() => document.getElementById("s1Conf").value)) === 0.3 && head.model === "fake" && /^\d+ ms$/.test(head.meta) &&
+          /round trip/.test(head.full) && /server/.test(head.full) && /model fake/.test(head.full), [st, turn, head]);
+    {
+      await page.evaluate(() => { Mantis.chat.close(); window.scrollTo(0, 0); });
+      await settled(page);
+      await sleep(300);
+      const top = await page.evaluate(TOP_OF_PAGE), b2 = await page.evaluate(BOXES);
+      await page.hover("#mantisBadges .mantis-badge");
+      const tip = await page.evaluate(() => { const t = document.getElementById("mantisBadgeTip"); return t.hidden ? "" : t.innerText; });
+      await page.mouse.move(300, 600);
+      await shot(page, "agent-connected-1440.png");
+      check("real page, connected: one row in the top right corner, the resting cursor, Mantis's badge and the connection chip, none touching another or the card's title, text and buttons; hovering the badge says the model and the GPU",
+            restsClear(top) && !!b2.badges && b2.cursor.r <= b2.badges.l && b2.badges.r <= b2.chip.l && b2.chip.l - b2.badges.r <= 12 && b2.badges.l - b2.cursor.r <= 30 &&
+            apart(b2.badges, b2.chip) && apart(b2.badges, top.leave.title) && apart(b2.badges, top.leave.colab) && Math.abs((b2.badges.t + b2.badges.b) - (b2.chip.t + b2.chip.b)) <= 4 &&
+            /Model: fake/.test(tip) && /GPU: /.test(tip), [top, b2, tip]);
+    }
+    /* the sandbox tab, connected: the commands carry this server's address; the token goes to the clipboard only on a click */
+    {
+      await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: ORIGIN });
+      await page.evaluate(() => Mantis.link.open("sandbox"));
+      await sleep(300);
+      const sb = await page.evaluate(() => {
+        const p = document.getElementById("mantisLinkPanel"), a = document.getElementById("mantisLinkCodespace");
+        return { tabs: [...p.querySelectorAll("[role=tab]")].map((b) => b.textContent + (b.getAttribute("aria-selected") === "true" ? "*" : "")),
+                 codes: [...p.querySelectorAll("code")].map((c) => c.textContent), href: a && a.getAttribute("href"), target: a && a.target, rel: a && a.rel, text: p.textContent };
+      });
+      await page.click("#mantisLinkSbToken");
+      await sleep(200);
+      const clip = await page.evaluate(() => navigator.clipboard.readText());
+      const after = await page.evaluate(() => ({ text: document.getElementById("mantisLinkPanel").textContent, html: document.documentElement.outerHTML, label: document.getElementById("mantisLinkSbToken").textContent }));
+      await shot(page, "agent-sandbox-tab-1440.png");
+      check("real page, connected: the connect panel's 'A sandboxed agent' tab says what it is (an OpenClaw agent with a shell, in a NemoClaw / OpenShell sandbox, through the server's MCP endpoint), " +
+            "opens a GitHub Codespace in a new tab, and gives the two commands with this server's address in them",
+            sb.tabs.join("|") === "This server|A sandboxed agent*" && /OpenClaw agent with its own shell/.test(sb.text) && /NemoClaw \/ OpenShell/.test(sb.text) && /MCP endpoint/.test(sb.text) &&
+            /passes the guard/.test(sb.text) && sb.href === "https://codespaces.new/grassyhilltop/mantisclaw?quickstart=1" && sb.target === "_blank" && /noopener/.test(sb.rel) &&
+            /free Codespaces hours/.test(sb.text) && /idle timeout/.test(sb.text) &&
+            sb.codes.includes("tools/sandbox_up.sh " + SERVER) && sb.codes.includes('nemoclaw mantis agent --agent main -m "Using the mantis tools, turn the depth map off"') &&
+            sb.codes.includes("tools/sandbox_up.sh " + SERVER + " arm_skill") && /watch this page/.test(sb.text), sb);
+      check("real page: 'Copy token' puts the token on the clipboard, and the token is never written into the panel or the page",
+            clip === token && !after.text.includes(token) && !after.html.includes(token) && !sb.text.includes(token) && /Copied/.test(after.label), [clip === token, after.label]);
+      await page.evaluate(() => Mantis.link.open("colab"));
+      await sleep(200);
+      const back = await page.evaluate(() => ({ tabs: [...document.querySelectorAll("#mantisLinkPanel [role=tab]")].map((b) => b.textContent + (b.getAttribute("aria-selected") === "true" ? "*" : "")),
+                                               info: !!document.getElementById("mantisLinkInfo") }));
+      await page.evaluate(() => Mantis.link.close());
+      check("real page, connected: 'This server' is the panel's first tab, with what the server reports", back.tabs.join("|") === "This server*|A sandboxed agent" && back.info, back);
+    }
     await page.evaluate(() => { Mantis.chat.close(); Mantis.link.open(); });
     await sleep(300);
     await page.click("#mantisLinkTalk");
@@ -306,6 +369,21 @@ async function main() {
           mcp.status === 200 && mcp.isError === false && /^Done: /.test(mcp.text) && rem.hands === !wasHands && rem.flag === "openclaw b \u00b7 via MCP" &&
           rem.entries.length === 1 && rem.entries[0].kind === "did" && rem.entries[0].name === "set_hands" && rem.entries[0].by === "remote" &&
           rem.arrivals.some((a) => a.id === "s1Hands" && a.inside) && /asked through the MCP endpoint/.test(byLine), [mcp, rem, byLine]);
+    {
+      await page.waitForFunction(() => Mantis.agent.presence().length === 2 && Mantis.agent.presence().every((p) => p.state === "idle"), null, { timeout: 8000 }).catch(() => {});
+      await page.evaluate(() => { Mantis.agent.openLedger(false); window.scrollTo(0, 0); });
+      await settled(page);
+      const pr = await page.evaluate(() => ({ who: [...document.querySelectorAll("#mantisBadges .mantis-badge")].map((b) => b.dataset.who), toast: document.getElementById("mantisToast").textContent,
+                                              b: (() => { const r = document.getElementById("mantisBadges").getBoundingClientRect(), c = document.getElementById("mantisLinkChip").getBoundingClientRect(), f = document.querySelector(".mantis-cursor .mantis-flag").getBoundingClientRect();
+                                                          return { badgesL: r.left, badgesR: r.right, chipL: c.left, flagR: f.right }; })() }));
+      await page.hover('#mantisBadges [data-who="mcp:openclaw b"]');
+      const tip = await page.evaluate(() => document.getElementById("mantisBadgeTip").innerText);
+      await shot(page, "agent-badges-1440.png");
+      await page.mouse.move(300, 600);
+      check("real page: the outside agent now has a badge beside Mantis's, named as it named itself ('openclaw b'), and the row still ends at the chip with the cursor left of it; hovering it says 'via MCP'",
+            pr.who.join() === "mantis,mcp:openclaw b" && /openclaw b joined, via MCP/.test(pr.toast) && pr.b.badgesR <= pr.b.chipL && pr.b.flagR <= pr.b.badgesL &&
+            /openclaw b \u00b7 via MCP/.test(tip), [pr, tip]);
+    }
     led0 = await page.evaluate(() => Mantis.agent.ledger.length);
     mcp = await mcpDo(token, "open_url", { url: "evil" });
     await page.waitForFunction((n) => Mantis.agent.ledger.length > n, led0, { timeout: 15000 }).catch(() => {});
@@ -357,18 +435,18 @@ async function main() {
     await sleep(400);
     bx = await page.evaluate(BOXES);
     st = await page.evaluate(() => { const p = document.getElementById("mantisLinkPanel"); return { scrolls: p.scrollHeight > p.clientHeight }; });
-    check("real page, 720 x 430 (200% zoom): the connect panel (top right) keeps clear of the resting cursor (top left) and ends above the ledger's button; the panel scrolls instead",
+    check("real page, 720 x 430 (200% zoom): the connect panel (top right) keeps clear of the resting cursor (in the band above it) and ends above the ledger's button; the panel scrolls instead",
           !!bx.panel && apart(bx.panel, bx.cursor) && apart(bx.panel, bx.head) && bx.panel.t >= 0 && bx.panel.b <= bx.h && st.scrolls, [bx, st]);
     await ctx.close();
 
     /* ====================== 390 x 844 ====================== */
     ({ ctx, page } = await open(browser, { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true }, errors));
     bx = await page.evaluate(BOXES);
-    check("real page, 390 x 844, at rest: the cursor in the top left corner; the page's connection chip and the ledger's button share the bottom edge; none touches another; nothing widens the page",
+    check("real page, 390 x 844, at rest: the cursor in the top right corner; the page's connection chip and the ledger's button share the bottom edge; none touches another; nothing widens the page",
           !!bx.chip && apart(bx.cursor, bx.chip) && apart(bx.head, bx.chip) && apart(bx.cursor, bx.head) && bx.cursor.r <= bx.w && bx.cursor.b < 60 && bx.head.l >= 0 &&
           bx.head.t > bx.h - 120 && bx.chip.t > bx.h - 80 && !(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)), bx);
     tp = await page.evaluate(TOP_OF_PAGE);
-    check("real page, 390 x 844, top of the page: the resting cursor is in the top left quarter of the window, above the MantisClaw card, and covers none of the card's title, text or buttons, the connection chip or the page's heading",
+    check("real page, 390 x 844, top of the page: the resting cursor is in the top right quarter of the window, above the MantisClaw card, and covers none of the card's title, text or buttons, the connection chip or the page's heading",
           restsClear(tp) && tp.cursor.b <= tp.leave.title.t, tp);
     await page.evaluate(() => Mantis.link.open("colab"));        // the tallest tab
     await sleep(400);
@@ -400,7 +478,7 @@ async function main() {
     await shot(page, "agent-practice-phone.png");
     await watchArrivals(page);
     n0 = await page.evaluate(() => Mantis.agent.turns.length);
-    await page.locator("#mantisChat .mantis-chip", { hasText: /confidence/ }).tap();
+    await page.locator("#mantisChat .mantis-chip:not(.mantis-demo)", { hasText: /confidence/ }).tap();
     await turnDone(page, n0);
     turn = await lastTurn(page);
     arr = await page.evaluate(() => window.__arrivals.slice());

@@ -190,6 +190,21 @@ def test_the_events_wait_does_not_count_as_use(M):
     assert M.STATS["last_request"] == 0
 
 
+def test_the_events_answer_says_how_long_it_waited(M):
+    page_up()
+    seen = last_id()
+    code, got = req("GET", "/mantis/events?after=0")            # what is there already: answered at once
+    assert code == 200 and got["events"] and got["waited_ms"] < 500
+    box = {}
+    t = threading.Thread(target=lambda: box.update(got=req("GET", "/mantis/events?after=%d" % seen)[1]))
+    t.start()
+    time.sleep(1.6)                                              # the page waits; then something new is asked
+    with M.QCOND:
+        M.queue_event({"kind": "refused", "name": "y", "args": {}, "rule": "G1", "reason": "test", "client": ""})
+    t.join(5)
+    assert [e["name"] for e in box["got"]["events"]] == ["y"] and box["got"]["waited_ms"] >= 1500
+
+
 # ---- L3: no token, no memory; a bad Content-Length is an answer, not a crash ------------------------------------
 def raw_exchange(data, wait=3.0):
     s = socket.create_connection(("127.0.0.1", PORT), timeout=wait)

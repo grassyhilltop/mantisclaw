@@ -59,7 +59,7 @@ pre { font: 12px/1.45 var(--f-mono); background: var(--bg); border: 1px solid va
   <header>
     <h1>MantisClaw test page</h1>
     <p>Stand-in controls for the agent's cursor, the input at the cursor and the ledger. Tap the green cursor at the top
-      left, or press <code>/</code>, and ask for something such as "depth off" or "confidence 0.7". With no server, the
+      right, or press <code>/</code>, and ask for something such as "depth off" or "confidence 0.7". With no server, the
       input offers practice mode: a keyword matcher in the page, no language model.</p>
   </header>
 
@@ -223,6 +223,10 @@ pre { font: 12px/1.45 var(--f-mono); background: var(--bg); border: 1px solid va
       if (name === "arm_skill") {
         if ((args.skill === "pick_up" || args.skill === "look_at") && !args.target)
           return { ok: false, detail: "Say what to " + args.skill.replace("_", " ") + ", for example the cup.", target: el };
+        /* as the real page does: only something the camera sees near the arm (here, a stand-in cup) */
+        const word = String(args.target || "").replace(/_/g, " ").replace(/^(the|a|an|my) /i, "").trim();
+        if (args.target && !/^(cup|mug)s?$/i.test(word))
+          return { ok: false, detail: "I do not see " + (/^(the|a|an|my) /i.test(args.target) ? args.target : "a " + word) + " near the arm. Things in view: cup.", target: el };
         el.value = args.skill;
         armSays = "The simulated arm: " + args.skill.replace(/_/g, " ") + (args.target ? " " + args.target : "") + ".";
         fire(el);

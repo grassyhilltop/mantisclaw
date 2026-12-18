@@ -76,7 +76,9 @@ async function main() {
   }
 
   const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 2, permissions: ['camera'] });
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 2, permissions: ['camera', 'clipboard-read', 'clipboard-write'] });
+  // the "A Colab GPU" tab opens the notebook in a new tab: answered here by a stand-in, so the test reaches no outside site
+  await ctx.route('https://colab.research.google.com/**', r => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>notebook stand-in</title>' }));
   const page = await ctx.newPage();
   page.setDefaultTimeout(30000);
   // every request for a camera, counted in the page itself (the webcam must never start by itself)
@@ -189,7 +191,7 @@ async function main() {
   });
   check('card: first thing on the page, and compact', !!s && s.first && s.top < 80 && s.h < 260, s && [s.top, s.h]);
   check('card: says what this is, and how to talk to it', !!s && /Nemotron 3\.5 Bolt/.test(s.text) && /Colab T4 GPU/.test(s.text) && /only press this page’s controls/.test(s.text) && /guard refuses everything else/.test(s.text) &&
-    /tap the green Mantis cursor at the top left, or press \//.test(s.text), s && s.text.slice(0, 300));
+    /tap the green Mantis cursor at the top right, or press \//.test(s.text), s && s.text.slice(0, 300));
   check('card: never calls the guard a sandbox', !!s && !/sandbox/i.test(s.text));
   check('card: "Start a Colab GPU" is a button like the other two (none outweighs the others)', !!s && !!s.colab && s.colab[0] === 'BUTTON' && s.colab[1] === 'Start a Colab GPU' &&
     (await ev(() => ['mantisIntroColab', 'mantisIntroLocal', 'mantisIntroPractice'].map(id => getComputedStyle(document.getElementById(id)).backgroundColor)).then(c => c.every(x => x === c[0]))), s && s.colab);
@@ -223,7 +225,7 @@ async function main() {
     return { open: !!p && !p.hidden, local: !!t && t.getAttribute('aria-selected') === 'true', text: p ? p.textContent : '', url: (document.getElementById('mantisLinkUrl') || {}).value,
       tabs: [...p.querySelectorAll('[role=tab]')].map(b => b.textContent), codes: [...p.querySelectorAll('code')].map(c => c.textContent) }; });
   check('card: "Use this computer" opens the connect panel on that tab', s.open && s.local && s.url === 'http://127.0.0.1:8765', [s.open, s.local, s.url]);
-  check('panel: two ways, "A Colab GPU" first, then "This computer"', s.tabs.join('|') === 'A Colab GPU|This computer', s.tabs);
+  check('panel: two ways to a server, "A Colab GPU" first, then "This computer"; then "A sandboxed agent"', s.tabs.join('|') === 'A Colab GPU|This computer|A sandboxed agent', s.tabs);
   check('panel: this computer, the exact commands', s.codes.some(c => c === 'ollama pull nemotron-3.5-bolt:e2b') && s.codes.some(c => /git clone https:\/\/github\.com\/grassyhilltop\/mantisclaw\ncd mantisclaw/.test(c)) &&
     s.codes.some(c => /secrets\.token_urlsafe\(24\)/.test(c) && /python3 server\/mantis_server\.py --token-file mantis_token/.test(c)), s.codes);
   check('panel: this computer, what a newcomer needs beside the commands (a terminal, about 4 GB, how to show the token, Windows) and the token written by Python itself (no shell redirect, which PowerShell would write as UTF-16)',
@@ -231,13 +233,28 @@ async function main() {
     s.codes.some(c => /open\('mantis_token', 'w'\)\.write\(secrets\.token_urlsafe\(24\)\)/.test(c) && !/>\s*mantis_token/.test(c)) &&
     (await ev(() => { const a = [...document.querySelectorAll('#mantisLinkPanel a')].find(x => x.textContent === 'ollama.com'); return !!a && a.href === 'https://ollama.com/' && a.target === '_blank' && /noopener/.test(a.rel); })), s.text.slice(0, 400));
   if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.locator('#mantisLinkPanel').screenshot({ path: path.join(SHOTS, 'a-connect-panel.png'), type: 'png' }); }
-  await page.click('#mantisLinkTabColab');
+  const [notebook] = await Promise.all([page.waitForEvent('popup', { timeout: 20000 }).catch(() => null), page.click('#mantisLinkTabColab')]);
+  if (notebook) await notebook.waitForLoadState('domcontentloaded').catch(() => {});
+  const opened = notebook ? { url: notebook.url(), opener: await notebook.evaluate(() => window.opener === null).catch(() => null) } : null;
+  if (notebook) await notebook.close();
+  check('panel: a click on the "A Colab GPU" tab selects it and also opens the notebook in a new tab, with no way back to this page (noopener)',
+    !!opened && opened.url === NOTEBOOK && opened.opener === true && (await ev(() => document.getElementById('mantisLinkTabColab').getAttribute('aria-selected'))) === 'true', opened);
   s = await ev(() => { const a = document.getElementById('mantisLinkColab'), alt = document.getElementById('mantisLinkAlt'), u = document.getElementById('mantisLinkUrl'), k = document.getElementById('mantisLinkToken');
     return { href: a && a.getAttribute('href'), target: a && a.target, rel: a && a.rel, fields: !!alt && !!u && !!k && alt.contains(u) && alt.contains(k),
       type: (k || {}).type, alt: alt ? alt.querySelector('p').textContent : '', main: (document.getElementById('mantisLinkConnect') || {}).className }; });
   check('panel: a Colab GPU, a button that opens the notebook in a new tab, and the fields only as a marked fallback (optional, only if the link will not open in this browser; a plain Connect button)',
     s.href === NOTEBOOK && s.target === '_blank' && /noopener/.test(s.rel) && s.fields && s.type === 'password' &&
     /^Optional: only if the link will not open in this browser .*paste the address and the token that step 4 prints under the link/.test(s.alt) && s.main === '', s);
+  await page.click('#mantisLinkTabSandbox');
+  s = await ev(() => { const p = document.getElementById('mantisLinkPanel'), a = document.getElementById('mantisLinkCodespace'), t = document.getElementById('mantisLinkSbToken');
+    return { text: p.textContent, href: a && a.getAttribute('href'), target: a && a.target, rel: a && a.rel, codes: [...p.querySelectorAll('code')].map(c => c.textContent),
+             token: !!t && t.disabled, colab: !!document.getElementById('mantisLinkSbColab') }; });
+  check('panel, not connected: "A sandboxed agent" says a GPU server must be connected first (with a way to start one), opens a GitHub Codespace in a new tab, and shows the commands with <address> to fill in',
+    /A GPU server must be connected first/.test(s.text) && s.colab && s.href === 'https://codespaces.new/grassyhilltop/mantisclaw?quickstart=1' && s.target === '_blank' && /noopener/.test(s.rel) &&
+    s.codes.includes('tools/sandbox_up.sh <address>') && s.codes.some(c => /^nemoclaw mantis agent --agent main -m /.test(c)) && s.token === true, s);
+  await page.click('#mantisLinkSbColab');
+  s = await ev(() => (document.getElementById('mantisLinkTabColab') || {}).getAttribute && document.getElementById('mantisLinkTabColab').getAttribute('aria-selected'));
+  check('panel: its "Start a Colab GPU" button goes to the Colab tab (and opens nothing)', s === 'true' && popups.length === 1, [s, popups.length]);
   await ev(() => Mantis.link.close());
   // "Try it without a model"
   const hasPractice = await ev(() => !!(Mantis.agent && typeof Mantis.agent.practice === 'function'));
@@ -540,7 +557,17 @@ async function main() {
   s = await ev(() => { const dl = document.getElementById('mantisLinkInfo'); return { chip: document.getElementById('mantisLinkChip').textContent, rows: dl ? [...dl.querySelectorAll('dt')].map((d, i) => d.textContent + ': ' + dl.querySelectorAll('dd')[i].textContent) : [],
     text: document.getElementById('mantisLinkPanel').textContent }; });
   check('panel, connected: GPU, model, detector, guard, and the page channel', s.rows.length === 5 && /^GPU: /.test(s.rows[0]) && s.rows[1] === 'Model: fake' && /^Detector: fake/.test(s.rows[2]) && /^Guard: (C\+\+|python)/.test(s.rows[3]) && /^Outside agents: listening/.test(s.rows[4]), s.rows);
-  check('panel: says the agent only presses this page\'s controls; no "sandbox"', /can only press this page’s own controls/.test(s.text) && !/sandbox/i.test(s.text));
+  check('panel: says the agent only presses this page\'s controls; no "sandbox" on that tab', /can only press this page’s own controls/.test(s.text) && !/sandbox(?!ed agent)/i.test(s.text), s.text.slice(0, 300));
+  await page.click('#mantisLinkTabSandbox');
+  s = await ev(() => { const p = document.getElementById('mantisLinkPanel'); return { text: p.textContent, codes: [...p.querySelectorAll('code')].map(c => c.textContent) }; });
+  await page.click('#mantisLinkSbToken');
+  await sleep(200);
+  const clipped = await ev(() => navigator.clipboard.readText().catch(e => 'unreadable: ' + e.message));
+  const markup = await ev(() => document.documentElement.outerHTML);
+  check('panel, connected: "A sandboxed agent" has the commands with this server\'s address, says a Codespace cannot reach a server on this computer, and "Copy token" copies the token without it ever being written into the page',
+    s.codes.includes('tools/sandbox_up.sh ' + serverUrl) && s.codes.includes('tools/sandbox_up.sh ' + serverUrl + ' arm_skill') && /cannot reach a server on this computer/.test(s.text) &&
+    clipped === TOKEN && !s.text.includes(TOKEN) && !markup.includes(TOKEN), [s.codes, clipped === TOKEN]);
+  await ev(() => Mantis.link.open('colab'));
   await ev(() => Mantis.link.close());
 
   /* =============== 7. chat and detect =============== */
@@ -599,11 +626,18 @@ async function main() {
   check('remote: never more than three frames in flight at once', detectMax >= 1 && detectMax <= 3, detectMax);
   check('remote: its canvas lies exactly on the picture of the page\'s video', !!g && g.inStage && g.layer.every((v, i) => near(v, g.picture[i], 1.5)), g && [g.layer, g.picture]);
   check('remote: the server\'s box (0.3-0.7 across, 0.2-0.8 down) is drawn where it belongs', !!g && !!g.x && !!g.y && near(g.x[0], 0.3, 0.02) && near(g.x[1], 0.7, 0.02) && near(g.y[0], 0.2, 0.025) && near(g.y[1], 0.8, 0.025), g && [g.x, g.y]);
-  check('remote: a clear "GPU server" tag on the video, with its numbers', !!g && g.tagShown && /^GPU server · [\d.]+ fps · \d+ ms round trip$/.test(g.tag), g && g.tag);
+  check('remote: a clear "GPU server" tag on the video that says it runs only YOLO, with its numbers in milliseconds', !!g && g.tagShown && /^GPU server, YOLO only · a result every \d+ ms · \d+ ms round trip$/.test(g.tag), g && g.tag);
   check('remote: stats() gives fps, round trip, the server\'s inference time, the model and backend', !!g && g.stats.on && g.stats.fps > 0 && g.stats.round_trip_ms > 0 && typeof g.stats.infer_ms === 'number' && g.stats.model === 'fake' && g.stats.backend === 'fake' && g.stats.seen.person === 1, g && g.stats);
-  s = await ev(() => { const t = id => ($(id) || {}).textContent || ''; const perf = $('mantisRemotePerf'), tiles = document.querySelector('#s1Perf .pftiles');
-    return { shown: !!perf && !perf.hidden && perf.getClientRects().length > 0, beside: !!perf && !!tiles && perf.previousElementSibling === tiles, infer: t('mrInfer'), trip: t('mrTrip'), fps: t('mrFps'), own: t('mrOwn'), labels: perf ? perf.textContent : '' }; });
-  check('remote: round trip, server inference and fps shown under the page\'s own timing tiles', s.shown && s.beside && /^\d/.test(s.trip) && /^\d/.test(s.infer) && /^\d/.test(s.fps) && /GPU server: inference/.test(s.labels) && /GPU server: round trip/.test(s.labels) && /This tab, for comparison/.test(s.labels), s);
+  s = await ev(() => { const t = id => ($(id) || {}).textContent || ''; const perf = $('mantisRemotePerf'), tiles = document.querySelector('#s1Perf .pftiles'), cap = $('mantisRemoteCap');
+    return { shown: !!perf && !perf.hidden && perf.getClientRects().length > 0, beside: !!perf && !!tiles && perf.previousElementSibling === tiles, infer: t('mrInfer'), trip: t('mrTrip'), gap: t('mrGap'), gapFps: t('mrGapFps'),
+             own: t('mrOwn'), units: perf ? [...perf.querySelectorAll('.pft i')].map(i => i.textContent) : [], labels: perf ? [...perf.querySelectorAll('.pft small')].map(x => x.textContent) : [],
+             cap: cap && !cap.hidden ? cap.textContent : '', kv: t('mantisRemoteKv'), stats: Mantis.remote.stats() }; });
+  check('remote: under the page\'s own timing tiles, all in milliseconds (so like is compared with like): the GPU server\'s YOLO inference, its round trip, the time between two of its results (its fps in small print), and this tab\'s time between frames',
+    s.shown && s.beside && /^\d/.test(s.trip) && /^\d/.test(s.infer) && /^\d/.test(s.gap) && /^\d/.test(s.gapFps) && s.units.join() === 'ms,ms,ms,ms' &&
+    Math.abs(parseFloat(s.gap) - 1000 / s.stats.fps) <= Math.max(1, 0.06 * parseFloat(s.gap)) && /^GPU server: YOLO inference/.test(s.labels[0]) && s.labels[1] === 'GPU server: round trip' &&
+    /^GPU server: a result every · [\d.–]+ fps$/.test(s.labels[2]) && /^This tab: a frame every · [\d.–]+ fps$/.test(s.labels[3]) && (s.own === '–' || /^\d/.test(s.own)), s);
+  check('remote: the tiles say plainly that the GPU server runs only the YOLO detector (the dashed boxes) while this tab\'s own models keep running here',
+    /^GPU server: only the YOLO detector \(the dashed cyan boxes\)/.test(s.cap) && /own models .* keep running here/.test(s.cap) && /^YOLO only/.test(s.kv) && /ms inference/.test(s.kv), [s.cap, s.kv]);
   s = await ev(() => ({ chip: $('mantisLinkChip').textContent, st: Mantis.actions.state().gpu_server }));
   check('remote: the chip says frames are being sent, and the state carries the server\'s counts', /sending frames/.test(s.chip) && !!s.st && s.st.detecting === true && s.st.seen.person === 1, s);
   await ev(() => $('ytSec').scrollIntoView());
@@ -645,7 +679,7 @@ async function main() {
   const recovered = await until(() => { const x = Mantis.remote.stats(); return x.loading === false && x.seen.person === 1 && x.note === ''; }, null, 20000);
   check('remote: when the detector is ready the boxes come back by themselves', recovered, await ev(() => Mantis.remote.stats()));
   await page.unroute(serverOrigin + '/mantis/detect**');
-  s = await ev(() => { const off = Mantis.remote.set(false); return { off, layer: !!($('mantisRemoteLayer') && $('mantisRemoteLayer').isConnected), tag: !!($('mantisRemoteTag') && $('mantisRemoteTag').isConnected), perfHidden: $('mantisRemotePerf').hidden, chip: $('mantisLinkChip').textContent }; });
+  s = await ev(() => { const off = Mantis.remote.set(false); return { off, layer: !!($('mantisRemoteLayer') && $('mantisRemoteLayer').isConnected), tag: !!($('mantisRemoteTag') && $('mantisRemoteTag').isConnected), perfHidden: $('mantisRemotePerf').hidden && $('mantisRemoteCap').hidden, chip: $('mantisLinkChip').textContent }; });
   const sentAtOff = detectTimes.length;
   await sleep(1500);
   check('Mantis.remote.set(false): the overlay, its tag and its numbers go, and no more frames are sent', s.off === false && !s.layer && !s.tag && s.perfHidden && !/sending frames/.test(s.chip) && detectTimes.length === sentAtOff, s);
@@ -779,7 +813,7 @@ async function main() {
   check('every request to the server but /health carried the token in its header', serverReqs.filter(q => q.path !== '/health' && q.method !== 'OPTIONS').every(q => q.auth) && serverReqs.filter(q => q.path === '/health').every(q => !q.auth), serverReqs.filter(q => (q.path !== '/health') !== q.auth && q.method !== 'OPTIONS').slice(0, 3));
   const badAssets = bad.filter(b => !b.endsWith(' ' + pageOrigin + '/health'));   // that one was this script's own try at connecting to the page's address
   check('no asset failed to load in the whole run', badAssets.length === 0, badAssets.slice(0, 6));
-  check('nothing navigated away, and no window was opened', navs.every(u => new URL(u).pathname === new URL(pageUrl).pathname) && popups.length === 0, [navs.length, popups]);
+  check('nothing navigated away, and no window was opened but the notebook (by a click on the "A Colab GPU" tab)', navs.every(u => new URL(u).pathname === new URL(pageUrl).pathname) && popups.length === 1, [navs.length, popups]);
   check('no uncaught error on the page', pageErrors.length === 0, pageErrors.slice(0, 3));
   if (!promptWorks) console.log('note  find_things was only checked up to the page\'s controls (see the SKIP above)');
   await browser.close();

@@ -9,9 +9,12 @@
    hidden. Measured through a Cloudflare tunnel to a Colab T4, the round trip is about 170 ms and the GPU's share 9 ms,
    so one frame at a time gives 5.6 frames a second and three in flight 15.8, at the same delay
    (results/colab_t4/detect_tunnel.json). An answer that comes back after a newer frame's is counted but not drawn. The server's boxes are drawn on a canvas of this script's own, on top of the page's
-   video: dashed, in one colour, labelled "GPU", so they can be told from the page's own boxes at a glance. The three
-   numbers (frames a second, round trip, the server's inference time) show beside the page's own timings. While the
-   server's detector is still loading (it answers 503) the tag says so and the frame is offered again every 2.5 s. */
+   video: dashed, in one colour, labelled "GPU", so they can be told from the page's own boxes at a glance. The server
+   runs only that one detector (YOLO); this tab's own models (body, objects, depth, hands) keep running here as before,
+   and the page shows their results, not the server's. The numbers show under the page's own timing tiles, all in
+   milliseconds so like is compared with like: the server's inference, the round trip, the time between two results
+   from the server, and the time between two frames in this tab (each with its frames a second in small print). While
+   the server's detector is still loading (it answers 503) the tag says so and the frame is offered again every 2.5 s. */
 (function () {
   'use strict';
   const Mantis = window.Mantis = window.Mantis || {};
@@ -131,7 +134,14 @@
 .mantis-remote-row .mantis-remote-note.err { color: var(--bad, #b91c1c); }
 .mantis-remote-perf { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; border-top: 1px dashed var(--line, #e5e2db); padding-top: 6px; }
 .mantis-remote-perf .pft b { color: #0E7490; }
-.mantis-remote-perf[hidden] { display: none; }
+.mantis-remote-perf .pft.mine b { color: var(--ink, #1a1a1a); }
+.mantis-remote-perf[hidden], .mantis-remote-cap[hidden] { display: none; }
+.mantis-remote-cap { margin: 0; font-size: 12px; line-height: 1.4; color: var(--ink-2, #5a5a5a); }
+.mantis-remote-cap b { color: #0E7490; }
+:root[data-theme="dark"] .mantis-remote-perf .pft b, :root[data-theme="dark"] .mantis-remote-cap b { color: #22d3ee; }
+:root[data-theme="dark"] .mantis-remote-perf .pft.mine b { color: var(--ink, #f2eee6); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .mantis-remote-perf .pft b, :root:not([data-theme="light"]) .mantis-remote-cap b { color: #22d3ee; }
+  :root:not([data-theme="light"]) .mantis-remote-perf .pft.mine b { color: var(--ink, #f2eee6); } }
 @media (max-width: 640px) { .mantis-remote-perf { grid-template-columns: repeat(2, minmax(0, 1fr)); } }`;
   let layer = null, tag = null, lctx = null, host = null, watch = null;
   function ensure() {
@@ -187,12 +197,13 @@
     }
     const s = stats();
     tag.textContent = loading ? 'GPU server · its detector is still loading'
-      : `GPU server${s.fps != null ? ` · ${s.fps.toFixed(1)} fps` : ''}${s.round_trip_ms != null ? ` · ${Math.round(s.round_trip_ms)} ms round trip` : ''}${fresh ? '' : ' · waiting'}`;
+      : `GPU server, YOLO only${s.fps ? ` · a result every ${Math.round(1000 / s.fps)} ms` : ''}${s.round_trip_ms != null ? ` · ${Math.round(s.round_trip_ms)} ms round trip` : ''}${fresh ? '' : ' · waiting'}`;
   }
 
   /* ---- the switch in the agent panel, and the numbers beside the page's own ---- */
-  let row = null, box = null, words = null, nums = null, msg = null, perf = null, kv = null;
-  const f1 = v => (v == null ? '–' : v < 10 ? v.toFixed(1) : v.toFixed(0));
+  let row = null, box = null, words = null, nums = null, msg = null, perf = null, cap = null, kv = null;
+  const f1 = v => (v == null || !isFinite(v) ? '–' : v < 10 ? v.toFixed(1) : v.toFixed(0));
+  const every = fps => (fps > 0 && isFinite(fps) ? 1000 / fps : null);   // frames a second -> the milliseconds between two
   function ui() {
     const link = Mantis.link;
     if (!row && link && link.extras) {
@@ -210,29 +221,46 @@
     words.textContent = info && !info.gpu ? 'Detect on the server (it reports no GPU)' : 'Detect on the GPU server';
     box.checked = on; box.disabled = !det && !on;
     msg.classList.toggle('err', !!note && !on);
-    msg.textContent = note || (!info ? '' : !det ? NO_DETECTOR : on ? 'Camera frames are going to your server, up to ' + IN_FLIGHT + ' at once, about 640 pixels wide. Its boxes are the dashed ones.'
-      : 'Sends camera frames to your server and draws its boxes over the video, to compare with this tab.');
+    msg.textContent = note || (!info ? '' : !det ? NO_DETECTOR : on ? 'Camera frames are going to your server, up to ' + IN_FLIGHT + ' at once, about 640 pixels wide. ' +
+        'It runs only its YOLO detector: its boxes are the dashed cyan ones. This tab’s own models keep running here, and the page uses their results.'
+      : 'A comparison: sends camera frames to your server’s YOLO detector and draws its boxes (dashed) over the video. This tab’s own models keep running here either way.');
   }
   function readout() {
     const s = stats(), own = page(() => (running ? fpsNow() : NaN), NaN), ownMs = page(() => parseFloat($('msMed').textContent), NaN);
-    const ownSay = `this tab ${isFinite(own) ? own.toFixed(1) : '–'} fps`;
-    if (nums) nums.textContent = on ? `${f1(s.fps)} fps · ${f1(s.round_trip_ms)} ms round trip · ${f1(s.infer_ms)} ms on the GPU · ${ownSay}` : '';
-    // section 1: three tiles under the page's own (pose, objects, depth, whole frame)
+    const gap = every(s.fps), ownGap = every(own);
+    const ownSay = `this tab: a frame every ${f1(ownGap)} ms (${isFinite(own) ? own.toFixed(1) : '–'} fps)`;
+    if (nums) nums.textContent = on ? `YOLO on the GPU server: ${f1(s.infer_ms)} ms inference · ${f1(s.round_trip_ms)} ms round trip · a result every ${f1(gap)} ms (${f1(s.fps)} fps) · ${ownSay}` : '';
+    // section 1: four tiles under the page's own (pose, objects, depth, whole frame), all in milliseconds
     const tiles = document.querySelector('#s1Perf .pftiles');
     if (tiles && !perf) {
       ensure();
       perf = document.createElement('div'); perf.className = 'mantis-remote-perf'; perf.id = 'mantisRemotePerf'; perf.hidden = true;
-      const tile = (id, unit, label, tip) => { const d = document.createElement('div'); d.className = 'pft'; d.title = tip; const b = document.createElement('b'); b.id = id; b.textContent = '–'; const i = document.createElement('i'); i.textContent = unit; const sm = document.createElement('small'); sm.id = id + 'L'; sm.textContent = label; d.append(b, i, sm); return d; };
-      perf.append(tile('mrInfer', 'ms', 'GPU server: inference', 'The detector on the server: the time its model took for one frame (median of the last 30)'),
-                  tile('mrTrip', 'ms', 'GPU server: round trip', 'From sending a frame to having its boxes back: the network both ways plus the server (median of the last 30)'),
-                  tile('mrFps', 'fps', 'GPU server: frames', 'Frames a second answered by the server'),
-                  tile('mrOwn', 'fps', 'This tab, for comparison', 'The page’s own frames a second (the same number as “Whole frame” above)'));
+      const tile = (id, label, tip, sub, mine) => {
+        const d = document.createElement('div'); d.className = 'pft' + (mine ? ' mine' : ''); d.title = tip;
+        const b = document.createElement('b'); b.id = id; b.textContent = '–';
+        const i = document.createElement('i'); i.textContent = 'ms';
+        const sm = document.createElement('small'); sm.id = id + 'L'; sm.textContent = label;
+        if (sub) { const x = document.createElement('span'); x.id = id + 'Fps'; x.textContent = '–'; sm.append(' · ', x, ' fps'); }
+        d.append(b, i, sm); return d;
+      };
+      perf.append(tile('mrInfer', 'GPU server: YOLO inference', 'The YOLO detector on the server: the time its model took for one frame (median of the last 30). The server runs only this detector.'),
+                  tile('mrTrip', 'GPU server: round trip', 'From sending a frame to having its boxes back: the network both ways plus the server (median of the last 30)'),
+                  tile('mrGap', 'GPU server: a result every', 'The time between two results from the server, with up to ' + IN_FLIGHT + ' frames in flight (and its frames a second)', true),
+                  tile('mrOwn', 'This tab: a frame every', 'The time between two frames of this tab’s own models, which keep running here (and its frames a second, as “Whole frame” above)', true, true));
+      cap = document.createElement('p'); cap.className = 'mantis-remote-cap'; cap.id = 'mantisRemoteCap'; cap.hidden = true;
+      const bb = document.createElement('b'); bb.textContent = 'GPU server: only the YOLO detector';
+      cap.append(bb, ' (the dashed cyan boxes), to compare. This tab’s own models (body, objects, depth, hands) keep running here, and the page shows their results: the tiles above.');
       tiles.insertAdjacentElement('afterend', perf);
+      perf.insertAdjacentElement('afterend', cap);
     }
     if (perf) {
-      perf.hidden = !on;
-      if (on) { $('mrInfer').textContent = f1(s.infer_ms); $('mrTrip').textContent = f1(s.round_trip_ms); $('mrFps').textContent = f1(s.fps); $('mrOwn').textContent = isFinite(own) ? f1(own) : '–';
-        $('mrInferL').textContent = `GPU server: inference${s.model ? ` (${String(s.model).slice(0, 18)})` : ''}`; }
+      perf.hidden = cap.hidden = !on;
+      if (on) {
+        $('mrInfer').textContent = f1(s.infer_ms); $('mrTrip').textContent = f1(s.round_trip_ms);
+        $('mrGap').textContent = f1(gap); $('mrGapFps').textContent = f1(s.fps);
+        $('mrOwn').textContent = f1(ownGap); $('mrOwnFps').textContent = isFinite(own) ? f1(own) : '–';
+        $('mrInferL').textContent = `GPU server: YOLO inference${s.model ? ` (${String(s.model).slice(0, 18)})` : ''}`;
+      }
     }
     // section 2: one more line in the Live card, under the page's fps and ms a frame
     const list = $('kvDets') && $('kvDets').parentElement;
@@ -242,7 +270,8 @@
     }
     if (kv) {
       kv.hidden = kv.previousElementSibling.hidden = !on;
-      if (on) kv.textContent = `${f1(s.fps)} fps, ${f1(s.round_trip_ms)} ms round trip, ${f1(s.infer_ms)} ms inference${s.model ? ` (${s.model}, ${s.backend})` : ''}; this tab ${isFinite(own) ? own.toFixed(1) : '–'} fps${isFinite(ownMs) ? `, ${ownMs.toFixed(0)} ms a frame` : ''}`;
+      if (on) kv.textContent = `YOLO only${s.model ? ` (${s.model}, ${s.backend})` : ''}: ${f1(s.infer_ms)} ms inference, ${f1(s.round_trip_ms)} ms round trip, a result every ${f1(gap)} ms (${f1(s.fps)} fps); ` +
+        `this tab: a frame every ${f1(ownGap)} ms (${isFinite(own) ? own.toFixed(1) : '–'} fps)${isFinite(ownMs) ? `, ${ownMs.toFixed(0)} ms of work a frame` : ''}`;
     }
   }
   setInterval(() => { if (on) { readout(); if (!last || performance.now() - last.at > STALE_MS) draw(); } }, 500);

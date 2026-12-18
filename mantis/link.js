@@ -9,7 +9,10 @@
    Mantis.link.look(image_b64, question) -> Promise<{answer, ms, model}>
    Mantis.link.on("change", fn)
    Mantis.link.open(tab) / .close()      the panel (also opened by the chip at the top right); tab: "colab" (first, and the
-                                         default) or "local"
+                                         default), "local" or "sandbox". A click on the "A Colab GPU" tab also opens the
+                                         notebook in a new tab. "A sandboxed agent" shows how to put an OpenClaw agent in a
+                                         NemoClaw / OpenShell sandbox (a GitHub Codespace will do) in front of the same
+                                         server, with its commands ready to copy and the token copied only on a click.
 
    The token is kept in sessionStorage only: it goes when the tab closes. A link from the Colab notebook carries the
    address and token after the "#", which browsers never send to a web server; the page reads them, takes them out of
@@ -32,6 +35,7 @@
   const Mantis = window.Mantis = window.Mantis || {};
   const REPO = 'https://github.com/grassyhilltop/mantisclaw';
   const NOTEBOOK = 'https://colab.research.google.com/github/grassyhilltop/mantisclaw/blob/main/colab/mantisclaw_colab.ipynb';
+  const CODESPACE = 'https://codespaces.new/grassyhilltop/mantisclaw?quickstart=1';
   const LOCAL_URL = 'http://127.0.0.1:8765';
   const STORE = 'mantis.link';
   const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/;
@@ -248,10 +252,11 @@
     chan.on = true; chan.after = 0; emit();
     while (live()) {
       const ac = chan.abort = new AbortController(), t0 = performance.now(), path = '/mantis/events?after=' + chan.after;
-      let evs;
+      let evs, waited = NaN;
       try {
         const r = await request(url, path, { auth: tok, timeout: CHAN_POLL_MS, signal: ac.signal });
         evs = Array.isArray(r.events) ? r.events : [];
+        if (typeof r.waited_ms === 'number' && isFinite(r.waited_ms)) waited = r.waited_ms;
       } catch (e) {
         if (!live()) break;
         if (e.code === 'token') { lost(TOKEN_GONE); break; }
@@ -267,9 +272,12 @@
       // Asked before this page was listening (it had just connected, reloaded or lost the server for a moment): never
       // carried out late. The server keeps its last 500 requests and hands such a list back at once, while a new request
       // is one the page has waited for. So what the first answer brings is carried out only if that answer is known
-      // to have been waited for on the network; in doubt it is dropped (the one who asked hears "no answer" and asks again).
+      // to have been waited for; in doubt it is dropped (the one who asked hears "no answer" and asks again). The server
+      // says how long it held the answer back (waited_ms). An older server does not: then the browser's network timing
+      // is used, which counts any time this page was too busy to take the answer in as waiting.
       let backlog = false;
-      if (first && evs.length) backlog = performance.now() - t0 < CHAN_BACKLOG_MS || !(await waitOnNetwork(url + path, t0) >= CHAN_BACKLOG_MS);
+      if (first && evs.length) backlog = isFinite(waited) ? waited < CHAN_BACKLOG_MS
+        : performance.now() - t0 < CHAN_BACKLOG_MS || !(await waitOnNetwork(url + path, t0) >= CHAN_BACKLOG_MS);
       first = false;
       if (!live()) break;
       for (const ev of evs) {
@@ -341,9 +349,12 @@
 .mantis-link-panel p { margin: 0; color: var(--ink-2, #5a5a5a); font-size: 13px; }
 .mantis-link-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .mantis-link-x { border: 0; background: none; font-size: 20px; line-height: 1; padding: 2px 6px; color: var(--ink-2, #5a5a5a); cursor: pointer; }
-.mantis-link-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.mantis-link-tabs button { padding: 8px 6px; border-radius: 8px; font-weight: 600; }
+.mantis-link-tabs { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 6px; }
+.mantis-link-tabs button { padding: 8px 6px; border-radius: 8px; font-weight: 600; font-size: 13px; line-height: 1.2; white-space: normal; }
 .mantis-link-tabs button[aria-selected="true"] { background: var(--accent, #8c1515); color: var(--accent-ink, #fff); border-color: var(--accent, #8c1515); }
+#mantisLinkTabColab::after { content: " \\2197"; font-weight: 400; }   /* it also opens the notebook in a new tab */
+.mantis-link-sub { display: block; font-size: 12px; color: var(--ink-2, #5a5a5a); margin-top: 3px; }
+.mantis-link-ok { color: var(--ok, #15803d); font-weight: 600; }
 .mantis-link-steps { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13px; color: var(--ink-2, #5a5a5a); }
 .mantis-link-cmd { display: flex; gap: 6px; align-items: flex-start; margin-top: 3px; }
 .mantis-link-cmd code { flex: 1; min-width: 0; font: 12px/1.45 var(--f-mono, ui-monospace, monospace); background: var(--bg, #f7f5f0); border: 1px solid var(--line, #e5e2db);
@@ -365,7 +376,7 @@
 .mantis-link-alt p b { color: var(--ink, #1a1a1a); }
 /* a narrow window: the chip moves to the bottom edge, and the panel rests above the ledger's button and the chip that
    share that edge (as the agent's input does), so its last row (Disconnect, a message) can always be reached; however
-   tall, it ends below the agent's resting cursor at the top left */
+   tall, it ends below the agent's resting cursor and badges at the top right */
 @media (max-width: 640px) { .mantis-link-chip { top: auto; bottom: 10px; }
   .mantis-link-panel { top: auto; bottom: calc(76px + var(--mantis-lift, 0px) + var(--mantis-kb, 0px)); max-height: calc(var(--mantis-vh, 100vh) - 128px - var(--mantis-lift, 0px)); } }`;
   const h = (tag, attrs, ...kids) => {
@@ -374,8 +385,14 @@
     for (const k of kids.flat()) if (k != null && k !== false) e.append(k);
     return e;
   };
-  const cmd = text => {
-    const b = h('button', { type: 'button', text: 'Copy', title: 'Copy this command' });
+  /* A button that copies text, says "Copied" for a moment, and keeps the text out of the page */
+  const copier = (label, title, get, id) => {
+    const b = h('button', { type: 'button', text: label, title, id });
+    b.addEventListener('click', async () => { try { await navigator.clipboard.writeText(get()); b.textContent = 'Copied'; } catch (e) { b.textContent = 'Could not copy'; } setTimeout(() => { b.textContent = label; }, 1500); });
+    return b;
+  };
+  const cmd = (text, id) => {
+    const b = h('button', { type: 'button', text: 'Copy', title: 'Copy this command', id });
     b.addEventListener('click', async () => { try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; } catch (e) { b.textContent = 'Select it'; } setTimeout(() => { b.textContent = 'Copy'; }, 1500); });
     return h('div', { class: 'mantis-link-cmd' }, h('code', { text }), b);
   };
@@ -397,7 +414,7 @@
   }
   function open(which) {
     build(); if (!panel) return;
-    if (which === 'local' || which === 'colab') { tab = which; if (!st.connected && !busy) lastError = notice = ''; }   // asked for by name (the card's button): a fresh start, without an older message
+    if (which === 'local' || which === 'colab' || which === 'sandbox') { tab = which; if (!st.connected && !busy) lastError = notice = ''; }   // asked for by name (the card's button): a fresh start, without an older message
     panel.hidden = false; chip.setAttribute('aria-expanded', 'true'); paint();
     if (st.connected) refreshInfo();                    // what the server reports, as it is now (a detector may have finished loading)
   }
@@ -443,6 +460,54 @@
       : busy ? (waitMsg ? 'Agent: waiting for the server…' : 'Agent: connecting…') : pending ? 'Agent: connect?' : gone ? 'Agent: server not answering' : 'Agent: not connected';
     chip.title = st.connected ? `Connected to ${st.url} (${st.mode === 'local' ? 'this computer' : 'a server you started'}). Click for details.` : 'Connect the agent to a server';
   }
+  const ext = (href, text) => h('a', { href, target: '_blank', rel: 'noopener', text });
+  /* Connected: what the server reports, the switches of the other scripts, and Disconnect. */
+  function connectedView() {
+    const i = st.info || {}, det = i.detector, pol = i.policy || {};
+    const talk = () => { close(); try { if (Mantis.chat && typeof Mantis.chat.open === 'function') Mantis.chat.open(); } catch (e) { console.error(e); } };
+    return [
+      h('p', {}, 'Connected to ', h('b', { text: st.url }), '. To talk to the agent, tap the green Mantis cursor at the top right, or press /. ' +
+        'It can only press this page’s own controls.'),
+      h('div', { class: 'mantis-link-row' }, h('button', { type: 'button', class: 'mantis-link-go', id: 'mantisLinkTalk', text: 'Talk to it', onclick: talk })),
+      h('dl', { class: 'mantis-link-info', id: 'mantisLinkInfo' },
+        h('dt', { text: 'GPU' }), h('dd', { text: gpuText(i.gpu) }),
+        h('dt', { text: 'Model' }), h('dd', { text: i.model || 'not reported' }),
+        h('dt', { text: 'Detector' }), h('dd', { text: detText(det) }),
+        h('dt', { text: 'Guard' }), h('dd', { text: `${i.guard === 'c++' ? 'C++' : i.guard || 'not reported'}${pol.max_actions_per_turn ? `, at most ${pol.max_actions_per_turn} actions a turn` : ''}` }),
+        h('dt', { text: 'Outside agents' }), h('dd', { id: 'mantisLinkChannel', text: chanText() })),
+      extras,
+      say(),
+      h('div', { class: 'mantis-link-row' }, h('button', { type: 'button', id: 'mantisLinkDisconnect', text: 'Disconnect', onclick: disconnect }))];
+  }
+  /* A sandboxed agent in front of the same server: an OpenClaw agent with a shell of its own, confined by OpenShell,
+     calls this page's actions through the server's MCP endpoint. The steps a person repeats are buttons; the commands
+     carry the connected server's address; the token goes to the clipboard only when "Copy token" is clicked, and is
+     never written into the panel. */
+  function sandboxView() {
+    const addr = st.connected ? st.url : '<address>';
+    const local = st.connected && LOCAL.test(new URL(st.url).hostname);
+    const tokenBtn = copier('Copy token', 'Copies the token to the clipboard, for the prompt of sandbox_up.sh (it is not shown here)', () => token, 'mantisLinkSbToken');
+    if (!st.connected) tokenBtn.disabled = true;
+    return [
+      h('p', {}, 'An ', h('b', { text: 'OpenClaw agent with its own shell' }), ', inside an NVIDIA NemoClaw / OpenShell sandbox on a machine with Docker ' +
+        '(a GitHub Codespace works), drives this page’s controls through the server’s MCP endpoint. Its moves show here with a “… via MCP” cursor and in ' +
+        'the ledger, and every call still passes the guard and this page’s own check.'),
+      h('ol', { class: 'mantis-link-steps', id: 'mantisLinkSandbox' },
+        h('li', {}, st.connected
+          ? [h('span', { class: 'mantis-link-ok', text: 'A GPU server is connected: ' }), h('b', { text: st.url }), '. ',
+             local ? 'A Codespace cannot reach a server on this computer: use a Colab GPU for this, or run the sandbox here.' : 'Its notebook’s step 5 makes the sandbox’s model.']
+          : ['A GPU server must be connected first (the notebook’s steps 1 to 5 on a Colab GPU).',
+             h('div', { class: 'mantis-link-row', style: 'margin-top:4px' }, h('button', { type: 'button', id: 'mantisLinkSbColab', text: 'Start a Colab GPU', onclick: () => { tab = 'colab'; lastError = notice = ''; paint(); } }))]),
+        h('li', {}, 'Open a Codespace of this repository: it has Docker and installs NemoClaw for you.',
+          h('div', { class: 'mantis-link-row', style: 'margin-top:4px' }, h('a', { class: 'mantis-link-go', id: 'mantisLinkCodespace', href: CODESPACE, target: '_blank', rel: 'noopener', text: 'Open a GitHub Codespace' })),
+          h('span', { class: 'mantis-link-sub', text: 'Needs a GitHub account and uses its free Codespaces hours; it stops after its idle timeout.' })),
+        h('li', {}, 'In the Codespace’s terminal, put the sandbox in front of this server (about 5 minutes the first time). It asks for the token without showing it:',
+          cmd(`tools/sandbox_up.sh ${addr}`, 'mantisLinkSbUpCopy'),
+          h('div', { class: 'mantis-link-row', style: 'margin-top:4px' }, tokenBtn)),
+        h('li', {}, 'Ask the sandboxed agent for something, and watch this page:',
+          cmd('nemoclaw mantis agent --agent main -m "Using the mantis tools, turn the depth map off"', 'mantisLinkSbAskCopy'))),
+      h('p', {}, h('b', { text: 'Optional:' }), ' have OpenShell itself refuse an action, here the arm:', cmd(`tools/sandbox_up.sh ${addr} arm_skill`, 'mantisLinkSbDenyCopy'))];
+  }
   function paint() {
     if (!built) return;
     paintChip();
@@ -461,37 +526,30 @@
         h('div', { class: 'mantis-link-row' },
           h('button', { type: 'button', class: 'mantis-link-go', id: 'mantisLinkAccept', text: 'Connect', disabled: busy, onclick: () => { const p = pending; connect(p.url, p.token).catch(() => {}); } }),
           h('button', { type: 'button', id: 'mantisLinkDecline', text: 'No', onclick: () => { pending = null; paint(); } }))), say());
-    } else if (st.connected) {
-      const i = st.info || {}, det = i.detector, pol = i.policy || {};
-      const talk = () => { close(); try { if (Mantis.chat && typeof Mantis.chat.open === 'function') Mantis.chat.open(); } catch (e) { console.error(e); } };
-      body.append(
-        h('p', {}, 'Connected to ', h('b', { text: st.url }), '. To talk to the agent, tap the green Mantis cursor at the top left, or press /. ' +
-          'It can only press this page’s own controls.'),
-        h('div', { class: 'mantis-link-row' }, h('button', { type: 'button', class: 'mantis-link-go', id: 'mantisLinkTalk', text: 'Talk to it', onclick: talk })),
-        h('dl', { class: 'mantis-link-info', id: 'mantisLinkInfo' },
-          h('dt', { text: 'GPU' }), h('dd', { text: gpuText(i.gpu) }),
-          h('dt', { text: 'Model' }), h('dd', { text: i.model || 'not reported' }),
-          h('dt', { text: 'Detector' }), h('dd', { text: detText(det) }),
-          h('dt', { text: 'Guard' }), h('dd', { text: `${i.guard === 'c++' ? 'C++' : i.guard || 'not reported'}${pol.max_actions_per_turn ? `, at most ${pol.max_actions_per_turn} actions a turn` : ''}` }),
-          h('dt', { text: 'Outside agents' }), h('dd', { id: 'mantisLinkChannel', text: chanText() })),
-        extras,
-        say(),
-        h('div', { class: 'mantis-link-row' }, h('button', { type: 'button', id: 'mantisLinkDisconnect', text: 'Disconnect', onclick: disconnect })));
     } else {
-      const pick = t => () => { tab = t; lastError = notice = ''; paint(); };
-      const ext = (href, text) => h('a', { href, target: '_blank', rel: 'noopener', text });
-      body.append(
-        h('p', { text: 'The agent’s language model runs on a server you start. Pick where:' }),
-        h('div', { class: 'mantis-link-tabs', role: 'tablist' },
-          h('button', { type: 'button', role: 'tab', id: 'mantisLinkTabColab', 'aria-selected': String(tab === 'colab'), text: 'A Colab GPU', onclick: pick('colab') }),
-          h('button', { type: 'button', role: 'tab', id: 'mantisLinkTabLocal', 'aria-selected': String(tab === 'local'), text: 'This computer', onclick: pick('local') })));
-      // The token is written by Python itself, not by a shell's "> file": Windows PowerShell 5 would write that as UTF-16.
-      if (tab === 'local') body.append(
+      /* the tabs: how to get a server (or, once connected, this server), and a sandboxed agent in front of it */
+      const pick = t => () => {
+        tab = t; lastError = notice = ''; paint();
+        // the Colab tab is also the way to the notebook: a click opens it in a new tab (the button below does too)
+        if (t === 'colab') { try { window.open(NOTEBOOK, '_blank', 'noopener'); } catch (e) { /* a blocked window: the button below is there */ } }
+      };
+      const view = st.connected ? (tab === 'sandbox' ? 'sandbox' : 'server') : (tab === 'local' || tab === 'sandbox' ? tab : 'colab');
+      const tabBtn = (t, id, text, title) => h('button', { type: 'button', role: 'tab', id, 'aria-selected': String(view === t), text, title, onclick: pick(t) });
+      if (!st.connected) body.append(h('p', { text: 'The agent’s language model runs on a server you start. Pick where:' }));
+      body.append(h('div', { class: 'mantis-link-tabs', role: 'tablist' },
+        st.connected ? tabBtn('server', 'mantisLinkTabServer', 'This server', 'The server this page is connected to')
+          : [tabBtn('colab', 'mantisLinkTabColab', 'A Colab GPU', 'How to start a Colab GPU for the agent. Also opens the notebook in a new tab.'),
+             tabBtn('local', 'mantisLinkTabLocal', 'This computer', 'How to start the model and the server on this computer')],
+        tabBtn('sandbox', 'mantisLinkTabSandbox', 'A sandboxed agent', 'An OpenClaw agent in a NemoClaw / OpenShell sandbox, driving this page through the server')));
+      if (view === 'server') body.append(...connectedView());
+      else if (view === 'sandbox') body.append(...sandboxView());
+      else if (view === 'local') body.append(
         h('ol', { class: 'mantis-link-steps' },
           h('li', {}, 'Install Ollama (', ext('https://ollama.com', 'ollama.com'), '). Then, in a terminal, get the model: about 4 GB, quickest on an NVIDIA GPU.',
             cmd('ollama pull nemotron-3.5-bolt:e2b')),
           h('li', {}, 'Get MantisClaw:', cmd(`git clone ${REPO}\ncd mantisclaw`)),
           h('li', {}, 'Make a token and start the server (on Windows, type python instead of python3):',
+            // The token is written by Python itself, not by a shell's "> file": Windows PowerShell 5 would write that as UTF-16.
             cmd('python3 -c "import secrets; open(\'mantis_token\', \'w\').write(secrets.token_urlsafe(24))"\npython3 server/mantis_server.py --token-file mantis_token')),
           h('li', {}, 'Paste the token here. It is the text in the file mantis_token: show it with ', h('code', { text: 'cat mantis_token' }),
             ' (Windows: ', h('code', { text: 'type mantis_token' }), ').')),
@@ -511,7 +569,7 @@
           h('p', {}, h('b', { text: 'Optional:' }), ' only if the link will not open in this browser (the notebook runs on another computer, or in another ' +
             'browser), paste the address and the token that step 4 prints under the link, then click Connect.'),
           ...form('', true)));
-      body.append(say());
+      if (view !== 'server') body.append(say());
     }
     if (keep) { const e = document.getElementById(keep); if (e) e.focus(); }
     /* a new message is brought into view: in a short window the panel scrolls, and it is the line that says what to do */

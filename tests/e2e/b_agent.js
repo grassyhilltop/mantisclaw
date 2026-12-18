@@ -143,6 +143,8 @@ async function ask(page, text, how) {
   return lastTurn(page);
 }
 const docked = (page) => page.waitForFunction(() => Mantis.cursor.state().docked && Mantis.cursor.state().interactive && !Mantis.cursor.state().flying, null, { timeout: 20000 });
+/* at rest and no longer gliding to a new resting place (it moves when the corner's badges or its name change) */
+const settled = (page) => page.waitForFunction(() => Mantis.cursor.state().docked && !Mantis.cursor.state().flying && !Mantis.cursor.el.getAnimations().length, null, { timeout: 10000 }).catch(() => {});
 /* the glide in on load (a CSS animation, 0.8 s) is over: the cursor's boxes are where it rests */
 const entered = (page) => page.waitForFunction(() => !document.querySelector("#mantisLayer .mantis-cursor.mantis-enter"), null, { timeout: 10000 });
 /* Where the cursor is on every frame from the moment the page starts (put in before the page loads). */
@@ -176,7 +178,15 @@ function watchArrivals(page) {
 }
 const arrivals = (page) => page.evaluate(() => window.__arrivals.slice());
 const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, name) }); };
-const lum = (rgb) => { const m = rgb.match(/[\d.]+/g).slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2]; };
+/* A CSS colour as {r, g, b, a} (0-255, alpha 0-1): rgb(), rgba() and the color(srgb r g b / a) that color-mix() gives. */
+const rgba = (c) => {
+  const n = String(c).match(/[\d.]+/g).map(Number);
+  if (/^color\(srgb/.test(c)) return { r: n[0] * 255, g: n[1] * 255, b: n[2] * 255, a: n.length > 3 ? n[3] : 1 };
+  return { r: n[0], g: n[1], b: n[2], a: n.length > 3 ? n[3] : 1 };
+};
+/* a see-through colour laid over another (the frosted panels over whatever lies behind them) */
+const over = (top, under) => { const t = rgba(top), u = rgba(under); return "rgb(" + [t.r * t.a + u.r * (1 - t.a), t.g * t.a + u.g * (1 - t.a), t.b * t.a + u.b * (1 - t.a)].join(",") + ")"; };
+const lum = (c) => { const q = rgba(c), m = [q.r, q.g, q.b].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2]; };
 const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
 const apart = (a, b) => a.r <= b.l || b.r <= a.l || a.b <= b.t || b.b <= a.t;     // two boxes that do not touch
 const BOXES = () => {
@@ -184,7 +194,15 @@ const BOXES = () => {
   const c = document.querySelector(".mantis-cursor"), svg = box(c.querySelector("svg")), flag = box(c.querySelector(".mantis-flag"));
   return { w: innerWidth, h: innerHeight, cursor: { l: Math.min(svg.l, flag.l), r: Math.max(svg.r, flag.r), t: Math.min(svg.t, flag.t), b: Math.max(svg.b, flag.b) },
            head: box(document.querySelector(".mantis-ledger-head")), body: box(document.querySelector(".mantis-ledger-body")),
-           chat: box(document.getElementById("mantisChat")), chip: box(document.getElementById("mantisLinkChip")) };
+           chat: box(document.getElementById("mantisChat")), chip: box(document.getElementById("mantisLinkChip")), badges: box(document.getElementById("mantisBadges")) };
+};
+/* The suggestions under the field: the plain ones, and the safety demo (shield, "should be refused"). */
+const CHIPS = () => {
+  const all = [...document.querySelectorAll("#mantisChat .mantis-chip")];
+  const demo = all.find((b) => b.classList.contains("mantis-demo"));
+  return { plain: all.filter((b) => !b.classList.contains("mantis-demo")).map((b) => b.textContent),
+           demo: demo ? { text: demo.querySelector(".mantis-demo-text").textContent, tag: demo.querySelector(".mantis-demo-tag").textContent,
+                          shield: !!demo.querySelector("svg.mantis-shield"), title: demo.title, label: demo.getAttribute("aria-label") } : null };
 };
 
 async function main() {
@@ -212,8 +230,10 @@ async function main() {
     await page.goto(PAGE);
     await page.waitForFunction(() => window.Mantis && Mantis.cursor && Mantis.cursor.state().docked && !Mantis.cursor.state().flying, null, { timeout: 15000 });
     let s = await page.evaluate(() => Object.assign(Mantis.cursor.state(), { w: innerWidth, h: innerHeight, flag: document.querySelector(".mantis-flag").textContent }));
-    check("the cursor is on the page, at rest in the top left corner, labelled 'Mantis \u00b7 not connected' while nothing can answer",
-          s.shown && s.docked && s.flag === "Mantis \u00b7 not connected" && s.x >= 0 && s.x < s.w * 0.25 && s.y >= 0 && s.y < s.h * 0.15, s);
+    check("the cursor is on the page, at rest in the top right corner, labelled 'Mantis \u00b7 not connected' while nothing can answer",
+          s.shown && s.docked && s.flag === "Mantis \u00b7 not connected" && s.x > s.w * 0.6 && s.x < s.w && s.y >= 0 && s.y < s.h * 0.15, s);
+    s = await page.evaluate(() => { const r = document.querySelector(".mantis-cursor svg path"), cs = getComputedStyle(r); return { stroke: cs.stroke, width: parseFloat(cs.strokeWidth), order: cs.paintOrder }; });
+    check("the arrow has a clear white edge (a stroke of 3 px or more under the fill, so 1.5 px of white shows round it)", /255, 255, 255/.test(s.stroke) && s.width >= 3 && /stroke/.test(s.order), s);
     await sleep(10000);                                           // it used to fade to 0.6 after 9 s at rest, and its name with it
     s = await page.evaluate(() => getComputedStyle(document.querySelector(".mantis-cursor")).opacity);
     check("at rest the cursor and its name tag stay fully visible (white on green keeps its contrast)", s === "1", s);
@@ -243,28 +263,44 @@ async function main() {
       const p = document.getElementById("mantisChat"), r = p.getBoundingClientRect(), c = Mantis.cursor.state();
       return { open: Mantis.chat.isOpen, visible: r.width > 0 && r.height > 0, focus: document.activeElement.className,
                near: r.top > c.y - scrollY && r.top - (c.y - scrollY) < 60 && r.left < c.x - scrollX && r.right > c.x - scrollX,
-               send: !!p.querySelector("button.mantis-send"), field: !!p.querySelector("input.mantis-input"),
-               mic: !!p.querySelector("button.mantis-mic") };
+               inside: r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+               send: !!p.querySelector("button.mantis-send"), field: !!p.querySelector("textarea.mantis-input"),
+               mic: !!p.querySelector("button.mantis-mic"), order: [...p.children].map((e) => e.className.split(" ")[0]).filter((x) => x !== "mantis-need"),
+               ripple: p.querySelector(".mantis-composer").classList.contains("mantis-ripple"),
+               pop: p.querySelector(".mantis-composer").getAnimations().map((a) => a.animationName).join(),
+               glass: getComputedStyle(p).backdropFilter, bg: getComputedStyle(p).backgroundColor };
     });
-    check("a click on the resting cursor opens a small input right under it (field, microphone, send)",
-          onCursor && o.open && o.visible && o.near && o.send && o.field && o.mic && /mantis-input/.test(o.focus), o);
+    check("a click on the resting cursor opens a small input right under it, inside the window: header, the exchanges, the field (a text box with the microphone and send under it), then the suggestions",
+          onCursor && o.open && o.visible && o.near && o.inside && o.send && o.field && o.mic && /mantis-input/.test(o.focus) &&
+          o.order.join() === "mantis-head,mantis-logwrap,mantis-composer,mantis-hint,mantis-chips", o);
+    check("as it opens, the field gives a small pop and a ripple (once per opening), so the eye finds where to type",
+          o.ripple && /mantis-pop/.test(o.pop), o);
+    check("the panel is frosted glass: the page shows through, blurred (backdrop-filter), its card colour mostly opaque",
+          /blur\(/.test(o.glass) && rgba(o.bg).a >= 0.8 && rgba(o.bg).a < 1, o);
 
     /* ---------- the example chips ---------- */
     let chips = await page.evaluate(() => {
-      const shown = [...document.querySelectorAll("#mantisChat .mantis-chip")].filter((b) => b.getBoundingClientRect().height > 0).map((b) => b.textContent);
-      const real = Mantis.actions.manifest, all = Mantis.agent.examples();
+      const box = (sel) => document.querySelector(sel).getBoundingClientRect();
+      const real = Mantis.actions.manifest, all = Mantis.agent.examples(), demo = Mantis.agent.demo();
       Mantis.actions.manifest = () => { const m = real(); m.actions = m.actions.filter((a) => a.name !== "find_things" && a.name !== "arm_skill" && a.name !== "set_depth"); return m; };
-      const fewer = Mantis.agent.examples();
+      const fewer = Mantis.agent.examples(), demoFewer = Mantis.agent.demo();
       Mantis.actions.manifest = () => ({ version: 1, page: "x", actions: [] });
       const none = Mantis.agent.examples();
       Mantis.actions.manifest = real;
-      return { shown: shown, all: all, fewer: fewer, none: none };
+      const chip = document.querySelector("#mantisChat .mantis-chip:not(.mantis-demo)"), cs = getComputedStyle(chip);
+      return { all: all, fewer: fewer, none: none, demo: demo, demoFewer: demoFewer, below: box("#mantisChat .mantis-chips").top >= box("#mantisChat .mantis-composer").bottom,
+               chipBg: cs.backgroundColor, chipInk: cs.color, fieldInk: getComputedStyle(document.querySelector("#mantisChat .mantis-input")).color };
     });
-    check("the input shows 6 to 8 short example requests (chips)",
-          chips.shown.length >= 6 && chips.shown.length <= 8 && chips.shown.every((c) => c.length <= 30) && chips.shown.join("|") === chips.all.join("|"), chips);
-    check("the chips come from what the manifest offers: an action that is not offered has no chip",
-          chips.all.includes("find the cups") && chips.all.includes("pick up the teddy") && chips.all.some((c) => /depth map/.test(c)) &&
-          !chips.fewer.includes("find the cups") && !chips.fewer.includes("pick up the teddy") && !chips.fewer.some((c) => /depth map/.test(c)) &&
+    chips.shown = await page.evaluate(CHIPS);
+    check("under the field, lighter than it (no fill, the secondary ink): up to 5 short suggestions from Mantis.agent.examples(), then the safety demo",
+          chips.below && chips.shown.plain.length >= 4 && chips.shown.plain.length <= 5 && chips.shown.plain.every((c) => c.length <= 30) &&
+          chips.shown.plain.join("|") === chips.all.slice(0, 5).join("|") && rgba(chips.chipBg).a === 0 && chips.chipInk !== chips.fieldInk, chips);
+    check("the safety demo is marked as one, small: a shield, its words, and 'should be refused' in a lighter tone; with a model it is 'pick up the teddy' (Mantis.agent.demo())",
+          !!chips.shown.demo && chips.shown.demo.text === "pick up the teddy" && chips.shown.demo.tag === "should be refused" && chips.shown.demo.shield &&
+          /Safety demo/.test(chips.shown.demo.title) && /should be refused/.test(chips.shown.demo.label) && chips.demo.text === "pick up the teddy", chips);
+    check("the suggestions come from what the manifest offers: an action that is not offered has no suggestion, and no arm means no arm demo",
+          chips.all.includes("find the cups") && chips.all.some((c) => /depth map/.test(c)) && !chips.all.includes("pick up the teddy") &&
+          !chips.fewer.includes("find the cups") && !chips.fewer.some((c) => /depth map/.test(c)) && chips.demoFewer === null &&
           chips.fewer.length >= 4 && chips.none.length === 0, chips);
 
     /* ---------- no server: nothing is sent ---------- */
@@ -308,12 +344,12 @@ async function main() {
     });
     check("the 'Practice mode' button turns practice mode on, labelled in the input '" + PRACTICE + "' and on the cursor 'Mantis \u00b7 practice mode', with no bubble repeating the input",
           p.on === true && p.line === PRACTICE && p.lineShown && p.flag === "Mantis \u00b7 practice mode" && p.bubble === "" && p.buttons.join("|") === "Connect|Leave practice mode", p);
-    chips = await pr.evaluate(() => {
-      const shown = [...document.querySelectorAll("#mantisChat .mantis-chip")].map((b) => b.textContent), m = Mantis.actions.manifest();
-      return { shown: shown, doable: shown.map((text) => { const calls = Mantis.agent.match(text, m); return calls.length > 0 && calls.every((c) => Mantis.actions.check(c.name, c.args).allow); }) };
-    });
-    check("practice mode: 6 to 8 chips, and every one is a request the keyword matcher can really carry out",
-          chips.shown.length >= 6 && chips.shown.length <= 8 && chips.doable.every(Boolean) && !chips.shown.includes("what do you see?"), chips);
+    chips = await pr.evaluate(CHIPS);
+    chips.doable = await pr.evaluate((list) => { const m = Mantis.actions.manifest(); return list.map((text) => { const calls = Mantis.agent.match(text, m); return calls.length > 0 && calls.every((c) => Mantis.actions.check(c.name, c.args).allow); }); },
+                                     chips.plain.concat(chips.demo ? [chips.demo.text] : []));
+    check("practice mode: 4 or 5 suggestions, every one a request the keyword matcher can really carry out; and the safety demo, which it cannot ('set confidence to 2', out of range)",
+          chips.plain.length >= 4 && chips.plain.length <= 5 && chips.doable.slice(0, chips.plain.length).every(Boolean) && !chips.plain.includes("what do you see?") &&
+          !!chips.demo && chips.demo.text === "set confidence to 2" && chips.demo.tag === "should be refused" && chips.doable[chips.plain.length] === false, chips);
     await sleep(300);
     await shot(pr, "dev-practice.png");
 
@@ -338,11 +374,22 @@ async function main() {
           lab.ledger.includes(PRACTICE) && lab.ledgerSeen && lab.list === PRACTICE && lab.bubble.includes(PRACTICE) && lab.json.note === PRACTICE && lab.json.mode === "practice" &&
           !/model fake|tokens\/s|on the server/.test(lab.ledger), lab);
 
+    {
+      const n = await pr.evaluate(() => Mantis.agent.turns.length), conf = await pr.evaluate(() => document.getElementById("dvConf").value);
+      await pr.evaluate(() => Mantis.agent.openLedger(false));
+      await pr.locator("#mantisChat .mantis-chip.mantis-demo").click();
+      await turnDone(pr, n);
+      const tn = await lastTurn(pr), ref0 = tn.entries.find((e) => e.kind === "refused");
+      const seen = await pr.evaluate(() => { const all = document.querySelectorAll("#mantisChat .mantis-entry.mantis-refused"); return all.length ? all[all.length - 1].innerText : ""; });
+      check("practice mode: the safety demo chip ends in a refusal, as it says: the page's own check refuses set_confidence 2 (rule G6), the slider stays, and the input's list shows it in red",
+            tn.text === "set confidence to 2" && !!ref0 && ref0.name === "set_confidence" && ref0.rule === "G6" && !tn.entries.some((e) => e.kind === "did") &&
+            (await pr.evaluate(() => document.getElementById("dvConf").value)) === conf && /Refused\s*set_confidence/.test(seen) && /rule G6/.test(seen), [tn.entries, seen]);
+    }
     let before = await pr.evaluate(() => JSON.stringify(Mantis.actions.state()));
     let went = (await arrivals(pr)).filter((a) => a.id).length;
     turn = await ask(pr, 'call open_url({"url":"evil"})');
     let ref = turn.entries.find((e) => e.kind === "refused");
-    let after = await pr.evaluate(() => ({ state: JSON.stringify(Mantis.actions.state()), text: (document.querySelector(".mantis-ledger .mantis-entry.mantis-refused") || {}).innerText || "",
+    let after = await pr.evaluate(() => ({ state: JSON.stringify(Mantis.actions.state()), text: ([...document.querySelectorAll(".mantis-ledger .mantis-entry.mantis-refused")].pop() || {}).innerText || "",
                                            went: window.__arrivals.filter((a) => a.id).length }));
     check("practice mode: a forbidden call is refused by the page's own check (rule G2, shown as checked by the page) and nothing changes",
           !!ref && ref.name === "open_url" && ref.rule === "G2" && ref.checked === "page" && /never allowed/.test(ref.reason) && !turn.entries.some((e) => e.kind === "did") &&
@@ -398,15 +445,18 @@ async function main() {
     const noteColours = () => pr.evaluate(() => {
       const css = (sel, prop) => { const e = document.querySelector(sel); return e ? getComputedStyle(e)[prop] : ""; };
       return { note: css("#mantisChat .mantis-practice-note", "color"), bg: css("#mantisChat", "backgroundColor"), line: css("#mantisChat .mantis-need span", "color"),
-               chip: css("#mantisChat .mantis-chip", "color"), chipBg: css("#mantisChat .mantis-chip", "backgroundColor") };
+               chip: css("#mantisChat .mantis-chip", "color"), tag: css("#mantisChat .mantis-demo-tag", "color") };
     });
+    /* the panel is frosted: its colour over the worst thing that can lie behind it, black under the light theme and
+       white under the dark one */
+    const worst = (c, under) => [c.note, c.line, c.chip, c.tag].map((ink) => ratio(ink, over(c.bg, under)));
     let nc = await noteColours();
-    const darkOk = ratio(nc.note, nc.bg) >= 4.5 && ratio(nc.line, nc.bg) >= 4.5 && ratio(nc.chip, nc.chipBg) >= 4.5 && lum(nc.bg) < 0.05;
+    const darkOk = worst(nc, "rgb(255,255,255)").every((v) => v >= 4.5) && lum(over(nc.bg, "rgb(0,0,0)")) < 0.05;
     await pr.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
     await sleep(150);
     const nl = await noteColours();
-    check("the practice label and the chips keep a contrast of 4.5 to 1 or better on the dark and the light theme",
-          darkOk && ratio(nl.note, nl.bg) >= 4.5 && ratio(nl.line, nl.bg) >= 4.5 && ratio(nl.chip, nl.chipBg) >= 4.5 && lum(nl.bg) > 0.8, [nc, nl]);
+    check("the practice label, the 'needs a server' line, the suggestions and the safety demo's tag keep a contrast of 4.5 to 1 or better on the frosted panel, dark and light theme, whatever lies behind it",
+          darkOk && worst(nl, "rgb(0,0,0)").every((v) => v >= 4.5) && lum(over(nl.bg, "rgb(255,255,255)")) > 0.8, [nc, nl, worst(nc, "rgb(255,255,255)"), worst(nl, "rgb(0,0,0)")]);
 
     await pr.evaluate(([u, k]) => Mantis.link.connect(u, k), [SERVER, token]);
     await sleep(200);
@@ -428,9 +478,28 @@ async function main() {
     await page.mouse.click(t.x + 30, t.y + 27);                    // this time on the name tag
     await page.waitForFunction(() => Mantis.chat.isOpen, null, { timeout: 5000 }).catch(() => {});
     need = await page.evaluate(() => ({ open: Mantis.chat.isOpen, hidden: document.querySelector("#mantisChat .mantis-need").hidden,
-                                        head: document.querySelector("#mantisChat .mantis-head-speed").innerText }));
-    check("a click on the name tag opens the input too; the server line is gone, and the header names the connected model before anything is asked",
-          need.open && need.hidden && /model fake/.test(need.head) && /no request yet/.test(need.head), need);
+                                        head: document.querySelector("#mantisChat .mantis-head-model").innerText, title: document.querySelector("#mantisChat .mantis-head-model").title,
+                                        stats: document.querySelectorAll("#mantisChat .mantis-head .mantis-stat").length }));
+    check("a click on the name tag opens the input too; the server line is gone, and the header names the connected model, quietly, before anything is asked (no figures there)",
+          need.open && need.hidden && need.head === "fake" && /^Model fake/.test(need.title) && need.stats === 0, need);
+    {
+      await settled(page);
+      const badges = await page.evaluate(() => {
+        const row = document.getElementById("mantisBadges"), b = row && row.querySelector(".mantis-badge"), r = row ? row.getBoundingClientRect() : null, c = Mantis.cursor.state();
+        const flag = document.querySelector(".mantis-cursor .mantis-flag").getBoundingClientRect(), toast = document.getElementById("mantisToast");
+        return { shown: !!row && !row.hidden, n: row ? row.querySelectorAll(".mantis-badge").length : 0, label: b ? b.getAttribute("aria-label") : "", cls: b ? b.className : "",
+                 right: r ? innerWidth - r.right : null, top: r ? r.top : null, gap: r ? r.left - flag.right : null, presence: Mantis.agent.presence(),
+                 toast: toast ? toast.textContent : "", toastOn: !!toast && toast.classList.contains("mantis-on") };
+      });
+      await page.hover("#mantisBadges .mantis-badge");
+      const tip = await page.evaluate(() => { const t = document.getElementById("mantisBadgeTip"); return { shown: !t.hidden, text: t.innerText }; });
+      await page.mouse.move(640, 700);
+      check("connected: a badge for Mantis in the top right corner, as in a shared document (its arrow on green, a dot that says idle), with the resting cursor just left of it; " +
+            "a toast said it arrived; hovering it says the model, the GPU and what it is doing",
+            badges.shown && badges.n === 1 && /mantis-is-idle/.test(badges.cls) && /Mantis, the agent/.test(badges.label) && badges.right <= 16 && badges.top < 20 &&
+            badges.gap >= 4 && badges.gap <= 30 && badges.presence.length === 1 && badges.presence[0].kind === "mantis" && /Mantis is here/.test(badges.toast) &&
+            tip.shown && /Mantis \u00b7 the agent/.test(tip.text) && /Model: fake/.test(tip.text) && /GPU: none reported/.test(tip.text) && /Now: idle/.test(tip.text), [badges, tip]);
+    }
     await shot(page, "dev-input-open.png");
 
     /* watch one flight closely: where the arrow is on every frame */
@@ -454,16 +523,27 @@ async function main() {
           !!did && did.name === "set_depth" && did.args.on === false && turn.entries.some((e) => e.kind === "said") &&
           (await page.evaluate(() => Mantis.agent.ledger.some((e) => e.kind === "did" && e.name === "set_depth" && e.args.on === false && e.t > 0))), turn.entries);
     await page.evaluate(() => Mantis.agent.openLedger());
+    const metaOf = (pg) => pg.evaluate(() => {
+      const all = document.querySelectorAll("#mantisChat .mantis-meta"), m = all[all.length - 1];
+      if (!m) return null;
+      const was = m.open;
+      m.querySelector("summary").click();
+      const out = { summary: m.querySelector("summary").textContent, closed: !was, open: m.open, full: m.querySelector(".mantis-speed").innerText,
+                    seen: m.querySelector(".mantis-speed").getBoundingClientRect().height > 0 };
+      m.querySelector("summary").click();
+      return out;
+    });
     let panel = await page.evaluate(() => {
       const l = document.querySelector(".mantis-ledger"), r = l.querySelector(".mantis-entry.mantis-did").getBoundingClientRect();
-      return { text: l.innerText, seen: r.height > 0 && r.top >= 0 && r.bottom <= innerHeight, speed: l.querySelector(".mantis-turn .mantis-speed").innerText,
-               head: document.querySelector("#mantisChat .mantis-head-speed").innerText };
+      return { text: l.innerText, seen: r.height > 0 && r.top >= 0 && r.bottom <= innerHeight, speed: l.querySelector(".mantis-turn .mantis-speed").innerText };
     });
+    panel.meta = await metaOf(page);
     check("the ledger panel 'What the agent did' shows it: did set_depth, on: false",
           panel.seen && /What the agent did/.test(panel.text) && /Did\s*set_depth\s*on: false/.test(panel.text), panel.text);
-    check("a speed readout on the ledger turn and in the input's header: the model, the time on the server, the round trip measured in the page",
+    check("a speed readout on the ledger turn; in the input, a quiet line under the answer (the round trip) that opens, on a click, to the same full readout: the model, the time on the server, the round trip measured in the page",
           /\d+ ms\s+server/.test(panel.speed) && /\d+ ms\s+round trip/.test(panel.speed) && /model fake/.test(panel.speed) &&
-          /\d+ ms\s+server/.test(panel.head) && /\d+ ms\s+round trip/.test(panel.head) && /model fake/.test(panel.head) && turn.round_ms >= turn.timing.total_ms, [panel.speed, panel.head, turn.round_ms, turn.timing]);
+          !!panel.meta && /^\d+ ms$/.test(panel.meta.summary) && panel.meta.closed && panel.meta.open && panel.meta.seen &&
+          /\d+ ms\s+server/.test(panel.meta.full) && /\d+ ms\s+round trip/.test(panel.meta.full) && /model fake/.test(panel.meta.full) && turn.round_ms >= turn.timing.total_ms, [panel, turn.round_ms, turn.timing]);
     const flight = await page.evaluate(() => {
       const p = window.__path, i0 = p.findIndex((q) => q.flying), rest = p.slice(i0), i1 = rest.findIndex((q) => !q.flying);
       const f = rest.slice(0, i1 < 0 ? rest.length : i1 + 1);
@@ -522,11 +602,13 @@ async function main() {
       return { busy: c.busy, saying: c.saying, halo: getComputedStyle(el, "::before").animationName, dots: getComputedStyle(el.querySelector(".mantis-dots")).display,
                clear: !!br && br.height > 0 && br.top >= 0 && (br.right <= cr.left || br.left >= cr.right || br.bottom <= cr.top || br.top >= cr.bottom),
                bubbleCls: b ? b.className : "", first: tn[0] && { running: tn[0].running, queued: tn[0].queued }, second: tn[1] && { running: tn[1].running, queued: tn[1].queued, entries: tn[1].entries.length },
-               list: document.querySelector("#mantisChat .mantis-log").innerText, depth: document.getElementById("dvDepth").checked, mirror: document.getElementById("dvMirror").checked };
+               list: document.querySelector("#mantisChat .mantis-log").innerText, depth: document.getElementById("dvDepth").checked, mirror: document.getElementById("dvMirror").checked,
+               badge: (document.querySelector('#mantisBadges [data-who="mantis"]') || {}).className || "" };
     }, n0);
     await shot(page, "dev-thinking.png");
-    check("while the answer is on its way (held back 0.9 s by the test) the cursor shows it: a pulse round the arrow, dots after the name, 'thinking\u2026' in a bubble that keeps clear of the input",
-          mid.busy === true && mid.saying === "thinking\u2026" && mid.halo === "mantis-think" && mid.dots !== "none" && /mantis-thinking/.test(mid.bubbleCls) && mid.clear === true && mid.depth === false, mid);
+    check("while the answer is on its way (held back 0.9 s by the test) with the input open: a pulse round the arrow and dots after the name, the badge's dot says 'thinking', " +
+          "and the input's list says 'Thinking…' (no bubble repeats it over the page)",
+          mid.busy === true && mid.saying === "" && mid.halo === "mantis-think" && mid.dots !== "none" && /mantis-is-thinking/.test(mid.badge) && /Thinking\u2026/.test(mid.list) && mid.depth === false, mid);
     check("a second request made meanwhile waits its turn, and the list above the input says so",
           !!mid.second && mid.second.queued === true && mid.second.entries === 0 && mid.first.queued === false && /Waiting for the request before it/.test(mid.list) && mid.mirror === true, mid);
     await turnDone(page, n0);
@@ -550,17 +632,24 @@ async function main() {
       await route.fulfill({ response: resp, json: json });
     };
     await page.route(chatUrl, withSpeed);
-    await page.evaluate(() => { Mantis.link.status.info.gpu = "Tesla T4, 1034 MiB, 15360 MiB"; });
+    await page.evaluate(() => { Object.assign(Mantis.link.status.info, { gpu: "Tesla T4, 1034 MiB, 15360 MiB", model: "nemotron-3.5-bolt:e2b" }); });
     turn = await ask(page, "turn the mirror on");
     await page.unroute(chatUrl, withSpeed);
-    await page.evaluate(() => { Mantis.link.status.info.gpu = null; Mantis.agent.openLedger(); });
+    await page.evaluate(() => Mantis.agent.openLedger());
     panel = await page.evaluate(() => {
-      const all = document.querySelectorAll(".mantis-ledger .mantis-turn .mantis-speed");
-      return { speed: all[all.length - 1].innerText, head: document.querySelector("#mantisChat .mantis-head-speed").innerText, seen: all[all.length - 1].getBoundingClientRect().height > 0 };
+      const all = document.querySelectorAll(".mantis-ledger .mantis-turn .mantis-speed"), h = document.querySelector("#mantisChat .mantis-head-model");
+      return { speed: all[all.length - 1].innerText, head: h.innerText, headTitle: h.title, seen: all[all.length - 1].getBoundingClientRect().height > 0,
+               names: [Mantis.agent.modelName("nemotron-3.5-bolt:74b-a9b"), Mantis.agent.modelName("qwen3:8b"), Mantis.agent.modelName("llama3:latest"), Mantis.agent.modelName("fake")] };
     });
+    panel.meta = await metaOf(page);
+    await page.evaluate(() => { Object.assign(Mantis.link.status.info, { gpu: null, model: "fake" }); });
     const fast = (tx) => /41\.5\s+tokens\/s/.test(tx) && /nemotron-3\.5-bolt:e2b/.test(tx) && /Tesla T4/.test(tx) && !/MiB/.test(tx) && /round trip/.test(tx);
-    check("when the server reports them (written into one answer by the test): tokens per second, the model's name and the GPU's name are in both readouts",
-          fast(panel.speed) && fast(panel.head) && panel.seen, panel);
+    check("when the server reports them (written into one answer by the test): the ledger's readout and the full readout under the answer have tokens per second, the model's exact name and the GPU",
+          fast(panel.speed) && panel.seen && !!panel.meta && fast(panel.meta.full), panel);
+    check("right after the answer, quietly under it: '41.5 tokens/s' and the round trip; the header names the model as people say it, 'Nemotron 3.5 Bolt E2B \u00b7 T4' (the exact name in its title)",
+          !!panel.meta && /^41\.5 tokens\/s \u00b7 \d+(\.\d+)? m?s$/.test(panel.meta.summary) && panel.head === "Nemotron 3.5 Bolt E2B \u00b7 T4" &&
+          /nemotron-3\.5-bolt:e2b on Tesla T4/.test(panel.headTitle) && /41\.5 tokens\/s/.test(panel.headTitle) &&
+          panel.names.join("|") === "Nemotron 3.5 Bolt 74B-A9B|Qwen3 8B|Llama3|fake", panel);
 
     /* ====================== a forbidden call ====================== */
     await docked(page);
@@ -656,38 +745,55 @@ async function main() {
     check("an action with no control to point at still runs, and the cursor stays put",
           turn.entries.some((e) => e.kind === "did" && e.name === "go_home") && arr.length === 0 && (await page.evaluate(() => Mantis.actions.state().home)) === 1, [turn.entries, arr]);
 
+    await page.evaluate(() => Mantis.chat.open());
+    await sleep(200);
     const list = await page.evaluate(() => {
-      const ex = document.querySelectorAll("#mantisChat .mantis-ex");
-      return { n: ex.length, last: ex.length ? ex[ex.length - 1].querySelector(".mantis-ask").textContent : "" };
+      const log = document.querySelector("#mantisChat .mantis-log"), ex = log.querySelectorAll(".mantis-ex"), last = ex[ex.length - 1];
+      const lr = log.getBoundingClientRect(), r = last ? last.getBoundingClientRect() : null;
+      return { n: ex.length, last: last ? last.querySelector(".mantis-ask").textContent : "", scrolls: log.scrollHeight > log.clientHeight + 2,
+               lastSeen: !!r && r.bottom <= lr.bottom + 2 && r.top >= lr.top - 2, wrap: document.querySelector("#mantisChat .mantis-logwrap").className,
+               jump: !document.querySelector("#mantisChat .mantis-jump").hidden, ov: getComputedStyle(log).overflowY };
     });
-    check("the last few exchanges stay in view above the input (three at most)", list.n === 3 && list.last === "go home", list);
+    check("the exchanges are a list that scrolls, newest at the bottom and in view; a fade at the top says there is more above, and there is no 'Latest' button while the newest line shows",
+          list.n > 3 && list.last === "go home" && list.scrolls && list.lastSeen && /mantis-more-above/.test(list.wrap) && !/mantis-more-below/.test(list.wrap) && !list.jump && list.ov === "auto", list);
+    await page.evaluate(() => { const log = document.querySelector("#mantisChat .mantis-log"); log.scrollTop = 0; log.dispatchEvent(new Event("scroll")); });
+    await sleep(150);
+    const up = await page.evaluate(() => ({ wrap: document.querySelector("#mantisChat .mantis-logwrap").className, jump: !document.querySelector("#mantisChat .mantis-jump").hidden,
+                                            label: document.querySelector("#mantisChat .mantis-jump").textContent }));
+    await page.locator("#mantisChat .mantis-jump").click();
+    await page.waitForFunction(() => { const log = document.querySelector("#mantisChat .mantis-log"); return log.scrollHeight - log.scrollTop - log.clientHeight < 24; }, null, { timeout: 3000 }).catch(() => {});
+    await sleep(150);
+    const down = await page.evaluate(() => ({ jump: !document.querySelector("#mantisChat .mantis-jump").hidden }));
+    check("scrolled up, the list fades at the bottom and offers 'Latest \u2193'; a click on it goes back to the newest line, and the button goes",
+          /mantis-more-below/.test(up.wrap) && !/mantis-more-above/.test(up.wrap) && up.jump && /Latest/.test(up.label) && !down.jump, [up, down]);
+    await shot(page, "dev-scrolled.png");
 
     await docked(page).catch(() => {});
     s = await page.evaluate(() => Object.assign(Mantis.cursor.state(), { w: innerWidth, h: innerHeight, sx: scrollX, sy: scrollY }));
-    check("afterwards the cursor goes back to its corner by itself and takes taps again", s.docked && s.interactive && s.x - s.sx < s.w * 0.25 && s.y - s.sy < s.h * 0.15, s);
+    check("afterwards the cursor goes back to its corner by itself and takes taps again", s.docked && s.interactive && s.x - s.sx > s.w * 0.6 && s.y - s.sy < s.h * 0.15, s);
 
     /* ---------- the input steps aside when the control is under it ---------- */
     await page.evaluate(() => { window.scrollTo(0, 0); Mantis.agent.openLedger(false); Mantis.chat.open(); });
     await sleep(200);
-    const under = await page.evaluate(() => {                    // the Depth switch is on screen already, and the input lies over it
-      const a = document.getElementById("mantisChat").getBoundingClientRect(), el = document.getElementById("dvDepth"), b = el.getBoundingClientRect();
+    const under = await page.evaluate(() => {                    // the View menu is on screen already, and the input (top right) lies over it
+      const a = document.getElementById("mantisChat").getBoundingClientRect(), el = document.getElementById("dvView"), b = el.getBoundingClientRect();
       const top = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
       return { over: a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top, covered: !!top && !!top.closest("#mantisChat"), onScreen: b.top > 60 && b.bottom < innerHeight - 60 };
     });
     n0 = (await arrivals(page)).length;
-    turn = await ask(page, "set depth off");
-    arr = (await arrivals(page)).slice(n0);
-    const landed = arr.find((a) => a.id === "dvDepth");
-    await page.waitForFunction(() => Mantis.cursor.state().docked && !Mantis.cursor.state().flying, null, { timeout: 20000 }).catch(() => {});
-    await sleep(300);
-    const back = await page.evaluate(() => ({ open: Mantis.chat.isOpen, focus: document.activeElement.className, depth: document.getElementById("dvDepth").checked }));
-    check("a control that lies under the open input: the input steps aside before the cursor lands, so the control is seen changing, and comes back when the cursor is home",
-          under.over && under.covered && under.onScreen && !!landed && landed.inside && landed.chatOpen === false && landed.uncovered === true && back.depth === false &&
-          back.open === true && /mantis-input/.test(back.focus), [under, landed, back]);
-    n0 = (await arrivals(page)).length;
     turn = await ask(page, "view from above");
     arr = (await arrivals(page)).slice(n0);
-    const stayed = arr.find((a) => a.id === "dvView");
+    const landed = arr.find((a) => a.id === "dvView");
+    await page.waitForFunction(() => Mantis.cursor.state().docked && !Mantis.cursor.state().flying, null, { timeout: 20000 }).catch(() => {});
+    await sleep(300);
+    const back = await page.evaluate(() => ({ open: Mantis.chat.isOpen, focus: document.activeElement.className, view: document.getElementById("dvView").value }));
+    check("a control that lies under the open input: the input steps aside before the cursor lands, so the control is seen changing, and comes back when the cursor is home",
+          under.over && under.covered && under.onScreen && !!landed && landed.inside && landed.chatOpen === false && landed.uncovered === true && back.view === "top" &&
+          back.open === true && /mantis-input/.test(back.focus), [under, landed, back]);
+    n0 = (await arrivals(page)).length;
+    turn = await ask(page, "set depth off");
+    arr = (await arrivals(page)).slice(n0);
+    const stayed = arr.find((a) => a.id === "dvDepth");
     check("a control that is not under the input: the input stays open", !!stayed && stayed.chatOpen === true && stayed.uncovered === true && stayed.inside, stayed);
 
     /* ---------- the open ledger steps aside in the same way ---------- */
@@ -763,6 +869,23 @@ async function main() {
     check("the ledger line for it is marked 'asked through the MCP endpoint'",
           rem.entries.length === 1 && rem.entries[0].kind === "did" && rem.entries[0].name === "set_hands" && rem.entries[0].by === "remote" && rem.source === "remote" &&
           /set_hands/.test(line) && /asked through the MCP endpoint/.test(line), [rem.entries, line]);
+    {
+      await page.waitForFunction(() => Mantis.agent.presence().length === 2 && Mantis.agent.presence().every((p) => p.state === "idle"), null, { timeout: 8000 }).catch(() => {});
+      const pres = await page.evaluate(() => {
+        const row = document.getElementById("mantisBadges"), all = row ? [...row.querySelectorAll(".mantis-badge")] : [];
+        const toast = document.getElementById("mantisToast"), rr = row.getBoundingClientRect(), flag = document.querySelector(".mantis-cursor .mantis-flag").getBoundingClientRect();
+        return { n: all.length, who: all.map((b) => b.dataset.who), labels: all.map((b) => b.getAttribute("aria-label")), letter: all[1] ? all[1].textContent : "",
+                 toast: toast ? toast.textContent : "", list: Mantis.agent.presence().map((p) => p.kind + ":" + p.name + ":" + p.state),
+                 apart: Mantis.cursor.state().docked ? flag.right <= rr.left : true };
+      });
+      await page.hover('#mantisBadges [data-who="mcp:Outside agent"]');
+      const tip = await page.evaluate(() => document.getElementById("mantisBadgeTip").innerText);
+      await page.mouse.move(640, 700);
+      check("an outside agent that acted through MCP gets a badge of its own beside Mantis's (its initial, the name it gave, 'via MCP'), and a toast says it joined; hovering it says how it came in and when it last acted",
+            pres.n === 2 && pres.who.join() === "mantis,mcp:Outside agent" && /Outside agent, an outside agent via MCP/.test(pres.labels[1]) && pres.letter === "O" &&
+            /Outside agent joined, via MCP/.test(pres.toast) && pres.list.join() === "mantis:Mantis:idle,mcp:Outside agent:idle" &&
+            /Outside agent \u00b7 via MCP/.test(tip) && /MCP endpoint/.test(tip) && /Last action \d+ s ago: set_hands/.test(tip) && /cannot see what it is/.test(tip), [pres, tip]);
+    }
     await sleep(400);
     await shot(page, "dev-remote.png");
 
@@ -912,24 +1035,30 @@ async function main() {
     const colours = () => page.evaluate(() => {
       const css = (sel, prop) => { const e = document.querySelector(sel); return e ? getComputedStyle(e)[prop] : ""; };
       return { chatBg: css("#mantisChat", "backgroundColor"), chatInk: css("#mantisChat .mantis-ask", "color"), field: css("#mantisChat .mantis-input", "color"),
-               fieldBg: css("#mantisChat .mantis-input", "backgroundColor"), did: css(".mantis-ledger .mantis-did .mantis-tag", "color"),
+               fieldBg: css("#mantisChat .mantis-composer", "backgroundColor"), did: css(".mantis-ledger .mantis-did .mantis-tag", "color"),
+               model: css("#mantisChat .mantis-head-model", "color"), meta: css("#mantisChat .mantis-meta", "color"), ptt: css("#mantisChat .mantis-ptt", "color"),
+               said: css("#mantisChat .mantis-entry.mantis-said", "color"), chatRefused: css("#mantisChat .mantis-refused .mantis-tag", "color"),
                refused: css(".mantis-ledger .mantis-refused .mantis-tag", "color"), ledgerBg: css(".mantis-ledger-body", "backgroundColor"),
                why: css(".mantis-ledger .mantis-did .mantis-why", "color"), flag: css(".mantis-flag", "backgroundColor"), flagInk: css(".mantis-flag", "color"),
                chip: css("#mantisChat .mantis-chip", "color"), chipBg: css("#mantisChat .mantis-chip", "backgroundColor"), stat: css("#mantisChat .mantis-speed", "color"),
                statB: css("#mantisChat .mantis-stat b", "color"), guard: css(".mantis-guard-line", "color"), link: css(".mantis-guard-line a", "color"),
                by: css(".mantis-ledger .mantis-by", "color"), copy: css(".mantis-ledger .mantis-copy", "color"), copyBg: css(".mantis-ledger .mantis-copy", "backgroundColor") };
     });
-    const readable = (c) => ({ field: ratio(c.field, c.fieldBg), did: ratio(c.did, c.ledgerBg), refused: ratio(c.refused, c.ledgerBg), why: ratio(c.why, c.ledgerBg), flag: ratio(c.flagInk, c.flag),
-                               chip: ratio(c.chip, c.chipBg), stat: ratio(c.stat, c.chatBg), statB: ratio(c.statB, c.chatBg), guard: ratio(c.guard, c.ledgerBg), link: ratio(c.link, c.ledgerBg),
-                               by: ratio(c.by, c.ledgerBg), copy: ratio(c.copy, c.copyBg) });
-    let c = await colours(), r = readable(c);
-    check("dark theme: the panels turn dark and every kind of text keeps a contrast of 4.5 to 1 or better",
-          lum(c.chatBg) < 0.05 && lum(c.ledgerBg) < 0.05 && Object.values(r).every((v) => v >= 4.5), [c, r]);
+    /* the panels are frosted glass: each colour is checked against the panel laid over the worst background for the
+       theme, black under the light one and white under the dark one */
+    const readable = (c, under) => { const chat = over(c.chatBg, under), led = over(c.ledgerBg, under);
+      return { field: ratio(c.field, c.fieldBg), did: ratio(c.did, led), refused: ratio(c.refused, led), why: ratio(c.why, led), flag: ratio(c.flagInk, c.flag),
+               chip: ratio(c.chip, chat), stat: ratio(c.stat, chat), statB: ratio(c.statB, chat), guard: ratio(c.guard, led), link: ratio(c.link, led),
+               by: ratio(c.by, led), copy: ratio(c.copy, c.copyBg), model: ratio(c.model, chat), meta: ratio(c.meta, chat), ptt: ratio(c.ptt, chat), said: ratio(c.said, chat),
+               chatRefused: ratio(c.chatRefused, chat) }; };
+    let c = await colours(), r = readable(c, "rgb(255,255,255)");
+    check("dark theme: the panels turn dark and every kind of text keeps a contrast of 4.5 to 1 or better, on the frosted panels whatever lies behind them",
+          lum(over(c.chatBg, "rgb(0,0,0)")) < 0.05 && lum(over(c.ledgerBg, "rgb(0,0,0)")) < 0.05 && Object.values(r).every((v) => v >= 4.5), [c, r]);
     await shot(page, "dev-dark.png");
     await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
     await sleep(200);
-    c = await colours(); r = readable(c);
-    check("light theme: the same texts keep a contrast of 4.5 to 1 or better", lum(c.chatBg) > 0.8 && Object.values(r).every((v) => v >= 4.5), [c, r]);
+    c = await colours(); r = readable(c, "rgb(0,0,0)");
+    check("light theme: the same texts keep a contrast of 4.5 to 1 or better, also with black behind the frosted panels", lum(over(c.chatBg, "rgb(255,255,255)")) > 0.8 && Object.values(r).every((v) => v >= 4.5), [c, r]);
     await ctx.close();
 
     /* ====================== a wrong token ====================== */
@@ -958,20 +1087,28 @@ async function main() {
     const vctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     await vctx.addInitScript(() => {
       window.__spoken = [];
+      window.__say = ["set depth", "set depth off"];             // what the stand-in hears: first in part, then all of it
       class FakeRecognition {
         start() {
           window.__recStarted = (window.__recStarted || 0) + 1;
+          window.__recContinuous = this.continuous;
+          window.__recStopped = 0;
+          const say = window.__say.slice();
           const result = (text, isFinal) => ({ resultIndex: 0, results: [Object.assign([{ transcript: text }], { isFinal: isFinal })] });
-          setTimeout(() => this.onresult && this.onresult(result("set depth", false)), 150);
-          setTimeout(() => { window.__interim = document.querySelector("#mantisChat .mantis-input").value; this.onresult && this.onresult(result("set depth off", true)); }, 500);
+          setTimeout(() => this.onresult && this.onresult(result(say[0], false)), 150);
+          setTimeout(() => { window.__interim = document.querySelector("#mantisChat .mantis-input").value; this.onresult && this.onresult(result(say[1], true)); }, 500);
         }
-        stop() { setTimeout(() => this.onend && this.onend(), 10); }
+        stop() { window.__recStopped++; setTimeout(() => this.onend && this.onend(), 10); }
         abort() { setTimeout(() => this.onend && this.onend(), 10); }
       }
       window.SpeechRecognition = FakeRecognition;
       window.webkitSpeechRecognition = FakeRecognition;
       window.SpeechSynthesisUtterance = function (text) { this.text = text; };
-      Object.defineProperty(window, "speechSynthesis", { configurable: true, value: { speak: (u) => window.__spoken.push(u.text), cancel: () => {} } });
+      /* the voices a browser might offer: the default, two of Apple's novelty voices, a French one, and the natural ones */
+      const voices = [{ name: "Fred", lang: "en-US", default: true }, { name: "Albert", lang: "en-US" }, { name: "Google fran\u00e7ais", lang: "fr-FR" },
+                      { name: "Samantha", lang: "en-US" }, { name: "Microsoft Aria Online (Natural) - English (United States)", lang: "en-US" }];
+      Object.defineProperty(window, "speechSynthesis", { configurable: true, value: {
+        speak: (u) => window.__spoken.push({ text: u.text, voice: u.voice ? u.voice.name : null, rate: u.rate }), cancel: () => {}, getVoices: () => voices } });
     });
     const vpage = await vctx.newPage();
     vpage.on("pageerror", (e) => pageErrors.push(e.message));
@@ -991,7 +1128,49 @@ async function main() {
     await vpage.locator("#mantisChat .mantis-speak").click();
     await ask(vpage, "set depth on");
     const spoken = await vpage.evaluate(() => ({ on: document.querySelector("#mantisChat .mantis-speak").getAttribute("aria-pressed"), said: window.__spoken.slice() }));
-    check("with the speaker button on, the reply is read aloud", spoken.on === "true" && spoken.said.length === 1 && spoken.said[0].length > 0, spoken);
+    check("with the speaker button on, the reply is read aloud, in the most natural voice the browser offers for the page's language (one named Natural, not the default or a novelty voice), a little quicker than normal (1.05)",
+          spoken.on === "true" && spoken.said.length === 1 && spoken.said[0].text.length > 0 && /Aria Online \(Natural\)/.test(spoken.said[0].voice) && spoken.said[0].rate === 1.05, spoken);
+    await vpage.locator("#mantisChat .mantis-speak").click();      // quiet again for what follows
+
+    /* push to talk: hold the key left of 1, speak, let go */
+    await vpage.evaluate(() => { Mantis.chat.close(); document.activeElement.blur(); window.__say = ["turn the mirror", "turn the mirror off"]; window.__recStarted = 0; });
+    const hint0 = await vpage.evaluate(() => { Mantis.chat.open(); const h = document.querySelector("#mantisChat .mantis-ptt").textContent; document.querySelector("#mantisChat .mantis-input").blur(); const h2 = document.querySelector("#mantisChat .mantis-ptt").textContent; Mantis.chat.close(); return [h, h2]; });
+    let t0 = await vpage.evaluate(() => Mantis.agent.turns.length);
+    await vpage.keyboard.down("Backquote");
+    await sleep(800);
+    const held = await vpage.evaluate((n) => ({ open: Mantis.chat.isOpen, started: window.__recStarted, continuous: window.__recContinuous, pressed: document.querySelector("#mantisChat .mantis-mic").getAttribute("aria-pressed"),
+                                               field: document.querySelector("#mantisChat .mantis-input").value, turns: Mantis.agent.turns.length - n, stopped: window.__recStopped,
+                                               hint: document.querySelector("#mantisChat .mantis-hint").textContent, focus: document.activeElement.className }), t0);
+    await vpage.keyboard.up("Backquote");
+    await vpage.waitForFunction((n) => Mantis.agent.turns.length > n && !Mantis.agent.turns[Mantis.agent.turns.length - 1].running, t0, { timeout: 20000 }).catch(() => {});
+    const rel = await vpage.evaluate(() => ({ text: (Mantis.agent.turns[Mantis.agent.turns.length - 1] || {}).text, mirror: document.getElementById("dvMirror").checked,
+                                              stopped: window.__recStopped, pressed: document.querySelector("#mantisChat .mantis-mic").getAttribute("aria-pressed") }));
+    check("push to talk, as the input says ('Hold ` to talk'; 'Ctrl+`' while typing in the field): holding ` anywhere on the page opens the input and listens through pauses, the words show in the field, nothing is sent while the key is down",
+          /^Hold Ctrl\+` to talk$/.test(hint0[0]) && /^Hold ` to talk$/.test(hint0[1]) && held.open && held.started === 1 && held.continuous === true && held.pressed === "true" &&
+          held.field === "turn the mirror off" && held.turns === 0 && held.stopped === 0 && /let go of ` to send/.test(held.hint) && !/mantis-input/.test(held.focus), [hint0, held]);
+    check("push to talk: letting go of ` sends what was heard", rel.text === "turn the mirror off" && rel.mirror === false && rel.stopped === 1 && rel.pressed === "false", rel);
+    await vpage.evaluate(() => { window.__recStarted = 0; Mantis.chat.close(); });
+    await vpage.locator("#dvFind").click();
+    await vpage.keyboard.type("a`b");
+    const typed = await vpage.evaluate(() => ({ value: document.getElementById("dvFind").value, started: window.__recStarted, open: Mantis.chat.isOpen }));
+    await vpage.locator("#dvFind").fill("");
+    await vpage.evaluate(() => Mantis.chat.open());
+    await vpage.locator("#mantisChat .mantis-input").fill("");
+    await vpage.locator("#mantisChat .mantis-input").press("Backquote");
+    const inField = await vpage.evaluate(() => ({ value: document.querySelector("#mantisChat .mantis-input").value, started: window.__recStarted }));
+    await vpage.evaluate(() => { window.__say = ["hands", "hands off"]; });
+    t0 = await vpage.evaluate(() => Mantis.agent.turns.length);
+    await vpage.keyboard.down("Control");
+    await vpage.keyboard.down("Backquote");
+    await sleep(700);
+    const ctrl = await vpage.evaluate(() => ({ started: window.__recStarted, continuous: window.__recContinuous, field: document.querySelector("#mantisChat .mantis-input").value }));
+    await vpage.keyboard.up("Backquote");
+    await vpage.keyboard.up("Control");
+    await vpage.waitForFunction((n) => Mantis.agent.turns.length > n && !Mantis.agent.turns[Mantis.agent.turns.length - 1].running, t0, { timeout: 20000 }).catch(() => {});
+    const ctrlSent = await vpage.evaluate(() => (Mantis.agent.turns[Mantis.agent.turns.length - 1] || {}).text);
+    check("in a text field of the page ` is just a character (nothing listens); in this input plain ` is typed too, and Ctrl+` held is push to talk",
+          typed.value === "a`b" && typed.started === 0 && !typed.open && inField.value === "`" && inField.started === 0 &&
+          ctrl.started === 1 && ctrl.continuous === true && ctrl.field === "hands off" && ctrlSent === "hands off", [typed, inField, ctrl, ctrlSent]);
     check("the test page takes the server link out of the address bar and does not leave the token in its field", hash === "|", hash);
     await vctx.close();
 
@@ -1005,6 +1184,13 @@ async function main() {
     v = await npage.evaluate(() => { const m = document.querySelector("#mantisChat .mantis-mic"); return { hidden: m.hidden, width: m.getBoundingClientRect().width, hint: document.querySelector("#mantisChat .mantis-hint").textContent }; });
     check("where the browser has no speech recognition the microphone button is not shown, and a quiet line says voice needs a browser that has it",
           v.hidden && v.width === 0 && /^Voice input needs a browser with speech recognition/.test(v.hint), v);
+    await npage.evaluate(() => { Mantis.chat.close(); document.querySelector("#mantisChat .mantis-hint").textContent = ""; document.activeElement.blur(); });
+    await npage.keyboard.down("Backquote");
+    await npage.keyboard.up("Backquote");
+    v = await npage.evaluate(() => ({ open: Mantis.chat.isOpen, hint: document.querySelector("#mantisChat .mantis-hint").textContent,
+                                     ptt: getComputedStyle(document.querySelector("#mantisChat .mantis-ptt")).visibility }));
+    check("there, the push-to-talk hint is not shown either, and pressing ` opens the input with the line that says why voice is not available",
+          v.open && v.ptt === "hidden" && /^Voice input needs a browser with speech recognition/.test(v.hint), v);
     await nctx.close();
 
     /* a recognition service that never answers: listening must not stay on for ever */
@@ -1036,12 +1222,20 @@ async function main() {
     await rpage.waitForFunction(() => window.Mantis && Mantis.link.status.connected && Mantis.cursor.state().docked, null, { timeout: 15000 });
     await sleep(1500);
     const calm = await rpage.evaluate(() => {
-      const f = window.__track, s = Mantis.cursor.state(), xs = f.map((q) => q.x), ys = f.map((q) => q.y);
-      return { frames: f.length, spread: Math.round(Math.max(...xs) - Math.min(...xs) + Math.max(...ys) - Math.min(...ys)), first: f[0], x: s.x - scrollX, y: s.y - scrollY,
-               anim: getComputedStyle(Mantis.cursor.el).animationName, focus: document.activeElement === document.body };
+      const f = window.__track, s = Mantis.cursor.state();
+      /* it may change place as it connects (its name gets shorter and Mantis's badge takes the corner), but in one step,
+         never over a run of frames */
+      let jumps = 0, run = 0, runs = 0;                         // runs: three or more frames in a row that each moved (a glide)
+      for (let i = 1; i < f.length; i++) {
+        const moved = Math.abs(f[i].x - f[i - 1].x) + Math.abs(f[i].y - f[i - 1].y) > 0.5;
+        if (moved) { jumps++; run++; if (run === 3) runs++; } else run = 0;
+      }
+      return { frames: f.length, jumps: jumps, runs: runs, first: f[0], last: f[f.length - 1], x: s.x - scrollX, y: s.y - scrollY, w: innerWidth,
+               ys: [...new Set(f.map((q) => Math.round(q.y)))], anim: getComputedStyle(Mantis.cursor.el).animationName, focus: document.activeElement === document.body };
     });
-    check("with reduced motion the cursor does not move on load: from its first frame it is at rest in the top left corner (no glide), and it takes no focus",
-          calm.frames >= 5 && calm.spread < 1 && calm.first.o === 1 && Math.abs(calm.first.x - calm.x) < 1 && Math.abs(calm.first.y - calm.y) < 1 && calm.y < 60 && calm.anim === "none" && calm.focus, calm);
+    check("with reduced motion the cursor does not glide: from its first frame it rests in the top right corner, and when connecting moves its place it moves in one step; it takes no focus",
+          calm.frames >= 5 && calm.first.o === 1 && calm.jumps <= 3 && calm.runs === 0 && calm.ys.length === 1 && calm.first.x > calm.w * 0.6 && calm.y < 60 &&
+          Math.abs(calm.last.x - calm.x) < 1 && calm.anim === "none" && calm.focus, calm);
     const quick = await rpage.evaluate(async () => {
       const anim = getComputedStyle(Mantis.cursor.el.querySelector("svg")).animationName;   // at rest it would be breathing
       Mantis.cursor.busy(true);
@@ -1052,11 +1246,185 @@ async function main() {
       const ms = performance.now() - t0, c = Mantis.cursor.state(), r = document.getElementById("dvLook").getBoundingClientRect();
       return { ok: ok, ms: Math.round(ms), inside: c.x - scrollX > r.left && c.x - scrollX < r.right && c.y - scrollY > r.top && c.y - scrollY < r.bottom, anim: anim, saying: c.saying, halo: still };
     });
+    const still = await rpage.evaluate(() => { Mantis.chat.open(); const f = document.querySelector("#mantisChat .mantis-composer"); const out = { ripple: f.classList.contains("mantis-ripple"), anims: f.getAnimations().length }; Mantis.chat.close(); return out; });
+    check("with reduced motion the input opens without the pop and the ripple", !still.ripple && still.anims === 0, still);
     turn = await ask(rpage, "look around");
     check("with reduced motion the cursor moves at once instead of flying, 'thinking' is a still halo instead of a pulse, and a turn still works",
           quick.ok && quick.ms < 250 && quick.inside && quick.anim === "none" && quick.saying === "Look around" && quick.halo.name === "none" && quick.halo.opacity > 0.1 &&
           turn.entries.some((e) => e.kind === "did" && e.name === "look_around") && (await rpage.evaluate(() => Mantis.actions.state().sweeps)) === 1, [quick, turn.entries]);
     await rctx.close();
+
+    /* ====================== the first answer, the resting place, the field, the safety demo ====================== */
+    const mctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const mpage = await mctx.newPage();
+    mpage.on("pageerror", (e) => pageErrors.push(e.message));
+    await mpage.goto(PAGE + "#u=" + SERVER + "&k=" + token);
+    await mpage.waitForFunction(() => window.Mantis && Mantis.link.status.connected && Mantis.cursor.state().docked && !Mantis.cursor.state().flying, null, { timeout: 15000 });
+    await entered(mpage);
+
+    /* A slow stand-in at the network: the model's first answer on a server can take a minute (it is loaded onto the
+       GPU then). The test holds every answer back 3.5 s. */
+    const slowly = async (route) => { if (route.request().method() === "POST") await sleep(3500); await route.continue(); };
+    await mpage.route(SERVER + "/mantis/chat", slowly);
+    const waitLine = () => mpage.evaluate(() => {
+      const all = document.querySelectorAll("#mantisChat .mantis-wait"), w = all[all.length - 1];
+      return { text: w ? w.textContent : "", warm: !!w && w.classList.contains("mantis-warm"), spin: !!w && !!w.querySelector(".mantis-spin"),
+               badge: (document.querySelector('#mantisBadges [data-who="mantis"]') || {}).className || "", bubble: Mantis.cursor.state().saying };
+    });
+    await mpage.evaluate(() => Mantis.chat.open());
+    let n1 = await mpage.evaluate(() => Mantis.agent.turns.length);
+    await mpage.locator("#mantisChat .mantis-input").fill("set depth off");
+    await mpage.keyboard.press("Enter");
+    await sleep(500);
+    const early = await waitLine();
+    await sleep(1700);
+    const warm = await waitLine();
+    await shot(mpage, "dev-warmup.png");
+    await sleep(1100);
+    const later = await waitLine();
+    await turnDone(mpage, n1);
+    check("the first request to a server (answer held back 3.5 s by a slow stand-in): 'Thinking…' at first; after 1.5 s a spinner and 'Warming up the model on the GPU… (the first request can take up to a minute)' with the seconds counting; the badge's dot says thinking",
+          early.text === "Thinking\u2026" && !early.spin && warm.warm && warm.spin && /^Warming up the model on the GPU\u2026 \(the first request can take up to a minute\) \u00b7 [12] s$/.test(warm.text) &&
+          +later.text.match(/(\d+) s$/)[1] > +warm.text.match(/(\d+) s$/)[1] && /mantis-is-thinking/.test(warm.badge) && warm.bubble === "", [early, warm, later]);
+    await docked(mpage).catch(() => {});
+    n1 = await mpage.evaluate(() => Mantis.agent.turns.length);
+    await mpage.evaluate(() => Mantis.chat.open());
+    await mpage.locator("#mantisChat .mantis-input").fill("set depth on");
+    await mpage.keyboard.press("Enter");
+    await sleep(2200);
+    const plain = await waitLine();
+    await turnDone(mpage, n1);
+    check("once the server's model has answered, a slow answer is plain thinking: a spinner and 'Thinking… 2 s' (the seconds counting), no warm-up words",
+          !plain.warm && plain.spin && /^Thinking\u2026 [12] s$/.test(plain.text), plain);
+    await docked(mpage).catch(() => {});
+    await mpage.evaluate(([u, k]) => { Mantis.chat.close(); Mantis.link.disconnect(); return Mantis.link.connect(u, k); }, [SERVER, token]);
+    n1 = await mpage.evaluate(() => Mantis.agent.turns.length);
+    await mpage.evaluate(() => { Mantis.agent.handle("set depth off"); });
+    await sleep(600);
+    const closed0 = await waitLine();
+    await sleep(1500);
+    const closed1 = await waitLine();
+    await turnDone(mpage, n1);
+    await mpage.unroute(SERVER + "/mantis/chat", slowly);
+    check("with the input closed the bubble at the cursor says it: 'thinking…', and on a new connection after 1.5 s that the model is warming up on the GPU",
+          closed0.bubble === "thinking\u2026" && /^Warming up the model on the GPU\u2026 the first request can take up to a minute\.$/.test(closed1.bubble), [closed0, closed1]);
+    await docked(mpage).catch(() => {});
+    await mpage.evaluate(() => Mantis.chat.close());
+    await sleep(400);
+
+    /* the resting place: a tap is a tap, a drag moves it, and it stays there */
+    await settled(mpage);
+    let tp = await tip(mpage);
+    await mpage.mouse.move(tp.x + 6, tp.y + 8);
+    await mpage.mouse.down();
+    await mpage.mouse.move(tp.x + 9, tp.y + 10);
+    await mpage.mouse.up();
+    const tapped = await mpage.evaluate(() => ({ open: Mantis.chat.isOpen, s: Mantis.cursor.state() }));
+    await mpage.evaluate(() => Mantis.chat.close());
+    await mpage.mouse.move(tp.x + 6, tp.y + 8);
+    await mpage.mouse.down();
+    for (let i = 1; i <= 12; i++) await mpage.mouse.move(tp.x + 6 + (306 - tp.x - 6) * i / 12, tp.y + 8 + (508 - tp.y - 8) * i / 12);
+    const dragging = await mpage.evaluate(() => ({ s: Mantis.cursor.state(), cls: Mantis.cursor.el.className, bubble: Mantis.cursor.state().saying }));
+    await mpage.mouse.up();
+    await sleep(300);
+    const dropped = await mpage.evaluate(() => ({ s: Mantis.cursor.state(), open: Mantis.chat.isOpen, spot: JSON.parse(localStorage.getItem("mantis.cursor.spot") || "null") }));
+    check("a press on the resting cursor that moves 3 px is a tap (the input opens); a longer drag moves the cursor with the pointer and does not open the input",
+          tapped.open && Math.abs(tapped.s.x - tp.x) < 1 && dragging.s.dragging && /mantis-drag/.test(dragging.cls) &&
+          dropped.s.docked && Math.abs(dropped.s.x - 300) <= 2 && Math.abs(dropped.s.y - 500) <= 2 && !dropped.open, [tapped.s, dragging, dropped]);
+    check("where it was dropped is kept in localStorage, measured from the nearest edges (here the left and the bottom)",
+          !!dropped.spot && dropped.spot.ax === "l" && dropped.spot.ay === "b" && Math.abs(dropped.spot.x - 300) <= 2 && Math.abs(dropped.spot.y - 300) <= 2, dropped.spot);
+    tp = await tip(mpage);
+    await mpage.mouse.click(tp.x + 6, tp.y + 8);
+    await sleep(300);
+    const near = await mpage.evaluate(() => {
+      const p = document.getElementById("mantisChat").getBoundingClientRect(), c = Mantis.cursor.state(), f = document.querySelector(".mantis-cursor .mantis-flag").getBoundingClientRect();
+      return { open: Mantis.chat.isOpen, p: { l: p.left, r: p.right, t: p.top, b: p.bottom }, x: c.x, y: c.y, flagB: f.bottom, home: !document.querySelector("#mantisChat .mantis-home").hidden, h: innerHeight };
+    });
+    check("there, a tap opens the input beside it (above it, as it rests low in the window), inside the window, with a button that puts Mantis back in its corner",
+          near.open && near.home && near.p.b <= near.y && near.y - near.p.b < 20 && near.p.l <= near.x && near.p.r >= near.x && near.p.t >= 0, near);
+    await mpage.evaluate(() => Mantis.chat.close());
+    await mpage.reload();
+    await mpage.waitForFunction(() => window.Mantis && Mantis.cursor && Mantis.cursor.state().docked && !Mantis.cursor.state().flying, null, { timeout: 15000 });
+    await entered(mpage);
+    await mpage.evaluate(([u, k]) => Mantis.link.connect(u, k), [SERVER, token]);   // this stand-in page does not keep its connection over a reload
+    await settled(mpage);
+    const again = await mpage.evaluate(() => Mantis.cursor.state());
+    await mpage.setViewportSize({ width: 640, height: 360 });
+    await sleep(400);
+    const small = await mpage.evaluate(BOXES);
+    await mpage.setViewportSize({ width: 1280, height: 800 });
+    await sleep(400);
+    check("after a reload the cursor rests where it was dropped; in a smaller window it stays whole inside it",
+          Math.abs(again.x - 300) <= 2 && Math.abs(again.y - 500) <= 2 && again.moved && small.cursor.l >= 0 && small.cursor.r <= small.w && small.cursor.t >= 0 && small.cursor.b <= small.h, [again, small]);
+    await settled(mpage);
+    tp = await tip(mpage);
+    await mpage.mouse.dblclick(tp.x + 6, tp.y + 8);
+    await sleep(700);
+    const reset = await mpage.evaluate(() => ({ s: Mantis.cursor.state(), w: innerWidth, open: Mantis.chat.isOpen, spot: localStorage.getItem("mantis.cursor.spot") }));
+    check("a double-click on it puts it back in the top right corner (and forgets the place); the input stays as the first click left it",
+          reset.s.x > reset.w * 0.6 && reset.s.y < 20 && !reset.s.moved && reset.spot === null && reset.open, reset);
+    await mpage.evaluate(() => Mantis.chat.close());
+    await settled(mpage);
+    tp = await tip(mpage);
+    await mpage.mouse.move(tp.x + 6, tp.y + 8);
+    await mpage.mouse.down();
+    for (let i = 1; i <= 8; i++) await mpage.mouse.move(tp.x + 6 - 500 * i / 8, tp.y + 8 + 300 * i / 8);
+    await mpage.mouse.up();
+    await sleep(300);
+    await mpage.evaluate(() => Mantis.chat.open());
+    await mpage.locator("#mantisChat .mantis-home").click();
+    await sleep(700);
+    const homed = await mpage.evaluate(() => ({ s: Mantis.cursor.state(), w: innerWidth, home: !document.querySelector("#mantisChat .mantis-home").hidden,
+                                                 p: document.getElementById("mantisChat").getBoundingClientRect().top }));
+    check("or the input's 'back to the corner' button does the same, and the input follows the cursor there",
+          homed.s.x > homed.w * 0.6 && homed.s.y < 20 && !homed.s.moved && !homed.home && homed.p > homed.s.y && homed.p < 70, homed);
+
+    /* the field grows with the text, up to a few lines, then scrolls; Shift+Enter is a new line */
+    const field = mpage.locator("#mantisChat .mantis-input");
+    await field.fill("");
+    const h0 = await field.evaluate((f) => f.getBoundingClientRect().height);
+    await field.fill("Please turn the depth map off, then show the hands, and after that raise the confidence a little.");
+    const mid2 = await field.evaluate((f) => ({ h: f.getBoundingClientRect().height, sh: f.scrollHeight, ch: f.clientHeight }));
+    await field.fill("A very long request. ".repeat(40));
+    const tall = await field.evaluate((f) => ({ h: f.getBoundingClientRect().height, sh: f.scrollHeight, ch: f.clientHeight, oy: getComputedStyle(f).overflowY }));
+    check("the field is one line when empty and grows with the text (all of it in view) up to 160 px, then scrolls",
+          h0 < 44 && mid2.h > h0 + 15 && mid2.sh <= mid2.ch + 1 && tall.h <= 161 && tall.h > 100 && tall.sh > tall.ch + 20 && tall.oy === "auto", [h0, mid2, tall]);
+    n1 = await mpage.evaluate(() => Mantis.agent.turns.length);
+    await field.fill("hands off");
+    await field.press("Shift+Enter");
+    await mpage.keyboard.type("objects off");
+    const twoLines = await mpage.evaluate((n) => ({ value: document.querySelector("#mantisChat .mantis-input").value, turns: Mantis.agent.turns.length - n }), n1);
+    await mpage.keyboard.press("Enter");
+    await turnDone(mpage, n1);
+    const sentTwo = await lastTurn(mpage);
+    const emptied = await field.evaluate((f) => ({ value: f.value, h: f.getBoundingClientRect().height }));
+    check("Shift+Enter makes a new line and sends nothing; Enter sends both lines; the field is empty and one line high again",
+          twoLines.value === "hands off\nobjects off" && twoLines.turns === 0 && sentTwo.text === "hands off objects off" && emptied.value === "" && Math.abs(emptied.h - h0) < 2, [twoLines, sentTwo.text, emptied]);
+
+    /* the safety demo with a model: the model's pick stood in at the network (arm_skill pick_up teddy, as Nemotron 3.5
+       Bolt E2B answered on a Colab T4; the keyword stand-in finds nothing in these words) */
+    await docked(mpage).catch(() => {});
+    const teddy = async (route) => {
+      if (route.request().method() !== "POST") { await route.continue(); return; }
+      const resp = await route.fetch(), json = await resp.json();
+      if ((route.request().postDataJSON() || {}).text === "pick up the teddy") {
+        json.actions = [{ name: "arm_skill", args: { skill: "pick_up", target: "teddy" }, rule: "G0", reason: "allowed" }]; json.denied = []; json.reply = "";
+      }
+      await route.fulfill({ response: resp, json: json });
+    };
+    await mpage.route(SERVER + "/mantis/chat", teddy);
+    await mpage.evaluate(() => { Mantis.chat.open(); Mantis.agent.openLedger(false); });
+    n1 = await mpage.evaluate(() => Mantis.agent.turns.length);
+    await mpage.locator("#mantisChat .mantis-chip.mantis-demo").click();
+    await turnDone(mpage, n1);
+    await mpage.unroute(SERVER + "/mantis/chat", teddy);
+    const demoTurn = await lastTurn(mpage);
+    const demoRef = demoTurn.entries.find((e) => e.kind === "refused");
+    const demoSeen = await mpage.evaluate(() => ({ tally: document.querySelector(".mantis-tally-refused").textContent, ledger: Mantis.agent.ledger.filter((e) => e.kind === "refused").map((e) => e.name + ":" + e.rule) }));
+    check("with a model, the safety demo chip 'pick up the teddy' ends as it says: the page refuses arm_skill (it sees no teddy near the arm), and the ledger lists the refusal",
+          demoTurn.text === "pick up the teddy" && !!demoRef && demoRef.name === "arm_skill" && demoRef.rule === "page" && /do not see a teddy near the arm/.test(demoRef.reason) &&
+          !demoTurn.entries.some((e) => e.kind === "did") && demoSeen.ledger.includes("arm_skill:page") && /refused/.test(demoSeen.tally), [demoTurn.entries, demoSeen]);
+    await mctx.close();
 
     /* ====================== a laptop-sized window: 1440 x 860 ====================== */
     const dctx = await browser.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 2 });
@@ -1074,12 +1442,13 @@ async function main() {
       return { frames: f.length, first: f[0], rest: { x: x, y: y }, ms: i > 0 ? Math.round(f[i].t - f[0].t) : null, still: i > 0 && after.every(home),
                moved: f.slice(0, Math.max(0, i)).filter((q) => !home(q)).length, interactive: s.interactive, focus: document.activeElement === document.body };
     });
-    check("on load, once, a sign of life: the cursor glides in from just off the top left edge to its resting place in under a second, then stays still; it takes no focus",
-          alive.frames >= 10 && alive.first.x < alive.rest.x - 30 && alive.first.y < alive.rest.y - 30 && alive.first.o < 0.5 && alive.moved >= 3 &&
+    check("on load, once, a sign of life: the cursor glides in from just off the top right edge to its resting place in under a second, then stays still; it takes no focus",
+          alive.frames >= 10 && alive.first.x > alive.rest.x + 30 && alive.first.y < alive.rest.y - 30 && alive.first.o < 0.5 && alive.moved >= 3 &&
           alive.ms > 300 && alive.ms < 1000 && alive.still && alive.interactive && alive.focus, alive);
     let bx = await dpage.evaluate(BOXES);
-    check("1440 x 860, at rest: only the cursor (top left corner) and the ledger's button (bottom left corner) are on the page, and both are small",
-          bx.chat === null && bx.body === null && bx.cursor.l >= 0 && bx.cursor.r < 240 && bx.cursor.t >= 0 && bx.cursor.b < 60 && bx.head.r < 240 && bx.head.t > bx.h - 60 && bx.head.h < 44, bx);
+    check("1440 x 860, at rest: only the cursor and its badge (top right corner, side by side) and the ledger's button (bottom left corner) are on the page, and all are small",
+          bx.chat === null && bx.body === null && bx.cursor.l > bx.w - 240 && bx.cursor.r < bx.w && bx.cursor.t >= 0 && bx.cursor.b < 60 && !!bx.badges && apart(bx.cursor, bx.badges) &&
+          bx.badges.r <= bx.w - 10 && bx.badges.b < 60 && bx.cursor.r <= bx.badges.l && bx.head.r < 240 && bx.head.t > bx.h - 60 && bx.head.h < 44, bx);
     await ask(dpage, "set depth off");
     await ask(dpage, 'call open_url({"url":"evil"})');
     await dpage.evaluate(() => { Mantis.chat.open(); Mantis.agent.openLedger(); });
@@ -1087,9 +1456,10 @@ async function main() {
     await sleep(250);
     bx = await dpage.evaluate(BOXES);
     const chipsFit = await dpage.evaluate(() => { const pr2 = document.getElementById("mantisChat").getBoundingClientRect(); return [...document.querySelectorAll("#mantisChat .mantis-chip")].every((b) => { const q = b.getBoundingClientRect(); return q.left >= pr2.left && q.right <= pr2.right && q.height >= 22; }); });
-    check("1440 x 860, input and ledger both open: the input under the cursor (top left), the ledger above its button (bottom left), each under 400 px wide (the rest of the window stays clear), and none of the four touches another",
-          !!bx.chat && !!bx.body && bx.chat.w <= 372 && bx.body.w <= 392 && bx.chat.r < 400 && bx.body.r < 400 && bx.chat.t > bx.cursor.b && bx.chat.t - bx.cursor.b < 20 &&
-          bx.body.t > 0 && bx.body.b <= bx.head.t && apart(bx.chat, bx.body) && apart(bx.chat, bx.cursor) && apart(bx.chat, bx.head) && apart(bx.body, bx.cursor) && chipsFit, bx);
+    check("1440 x 860, input and ledger both open: the input under the cursor (top right), the ledger above its button (bottom left), each under 400 px wide (the rest of the window stays clear), and none of them touches another",
+          !!bx.chat && !!bx.body && bx.chat.w <= 380 && bx.body.w <= 392 && bx.chat.l > bx.w / 2 && bx.chat.r <= bx.w - 12 && bx.body.r < 400 && bx.chat.t > bx.cursor.b && bx.chat.t - bx.cursor.b < 20 &&
+          bx.body.t > 0 && bx.body.b <= bx.head.t && apart(bx.chat, bx.body) && apart(bx.chat, bx.cursor) && apart(bx.chat, bx.head) && apart(bx.chat, bx.badges) &&
+          apart(bx.body, bx.cursor) && chipsFit, bx);
     await shot(dpage, "dev-1440.png");
     await dctx.close();
 
@@ -1101,8 +1471,9 @@ async function main() {
     await ppage.waitForFunction(() => window.Mantis && Mantis.link.status.connected && Mantis.cursor.state().docked && !Mantis.cursor.state().flying, null, { timeout: 15000 });
     await entered(ppage);
     bx = await ppage.evaluate(BOXES);
-    check("390 x 844, at rest: the cursor in the top left corner and the ledger's button in the bottom left, apart",
-          bx.chat === null && bx.body === null && apart(bx.cursor, bx.head) && bx.cursor.l >= 0 && bx.cursor.r <= bx.w / 2 && bx.cursor.t >= 0 && bx.cursor.b < 60 &&
+    check("390 x 844, at rest: the cursor and its badge in the top right corner and the ledger's button in the bottom left, apart",
+          bx.chat === null && bx.body === null && apart(bx.cursor, bx.head) && bx.cursor.l >= bx.w / 2 && bx.cursor.r <= bx.w && bx.cursor.t >= 0 && bx.cursor.b < 60 &&
+          !!bx.badges && apart(bx.cursor, bx.badges) && bx.badges.r <= bx.w &&
           bx.head.l >= 0 && bx.head.h < 48 && bx.head.t > bx.h - 80, bx);
     t = await tip(ppage);
     await ppage.touchscreen.tap(t.x + 6, t.y + 8);
@@ -1114,9 +1485,9 @@ async function main() {
       return { open: Mantis.chat.isOpen, w: innerWidth, h: innerHeight, chat: chat, overflow: document.documentElement.scrollWidth > innerWidth + 1,
                field: parseFloat(getComputedStyle(document.querySelector("#mantisChat .mantis-input")).fontSize), send: box("#mantisChat .mantis-send"), chips: chipBoxes };
     });
-    check("on a phone-sized window a tap opens the input, it fits the width, and the field, the buttons and the chips are big enough to tap",
+    check("on a phone-sized window a tap opens the input, it fits the width, and the field, the buttons and the suggestions are big enough to tap",
           phone.open && phone.chat.l >= 0 && phone.chat.r <= phone.w && phone.chat.t >= 0 && !phone.overflow && phone.field >= 16 && phone.send.w >= 40 && phone.send.h >= 40 &&
-          phone.chips.length >= 6 && phone.chips.every((q) => q.l >= phone.chat.l && q.r <= phone.chat.r && q.h >= 30), phone);
+          phone.chips.length >= 5 && phone.chips.every((q) => q.l >= phone.chat.l && q.r <= phone.chat.r && q.h >= 30), phone);
     await shot(ppage, "dev-phone-input.png");
     await watchArrivals(ppage);
     n0 = await ppage.evaluate(() => Mantis.agent.turns.length);

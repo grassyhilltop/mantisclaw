@@ -1,4 +1,5 @@
-/* MantisClaw: styles for the agent's cursor (cursor.js), the tap-to-talk input (chat.js) and the ledger (agent.js).
+/* MantisClaw: styles for the agent's cursor (cursor.js), the tap-to-talk input (chat.js), the ledger and the presence
+   badges (agent.js).
 
    Everything is namespaced: classes start with .mantis- and ids with #mantis. Colours follow the host page's own
    variables (Fast Eyes defines --card, --ink, --line and so on for its light and its dark theme), and fall back to
@@ -17,11 +18,15 @@
   --mantis-ink-2: var(--ink-2, #5a5a5a);
   --mantis-ink-3: var(--ink-3, #8a8a8a);
   --mantis-line: var(--line, #e5e2db);
+  --mantis-hair: rgba(26, 26, 26, .16);   /* a hairline that shows on frosted glass over any background */
   --mantis-bad: var(--bad, #b91c1c);
   --mantis-bad-tint: rgba(185, 28, 28, .08);
-  --mantis-note: var(--warn, #b45309);                /* practice mode: not the model */
+  --mantis-note: #92400e;             /* practice mode: not the model (darker than the page's amber: it sits on frosted glass) */
   --mantis-note-tint: rgba(180, 83, 9, .10);
   --mantis-shadow: 0 10px 30px rgba(0, 0, 0, .18);
+  /* frosted glass for the panels: the page's card colour, a little see-through, over a blur of what lies behind.
+     Opaque enough that every text colour here keeps 4.5 : 1 even over black (light theme) or white (dark theme). */
+  --mantis-glass-alpha: 86%;
   --mantis-font: var(--f-body, system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif);
   --mantis-mono: var(--f-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
   --mantis-kb: 0px;                   /* height of an on-screen keyboard, set by cursor.js */
@@ -37,7 +42,8 @@
     --mantis-ink-2: var(--ink-2, #c3bcaf); --mantis-ink-3: var(--ink-3, #8e877b); --mantis-line: var(--line, #3a342c);
     --mantis-bad: var(--bad, #f87171); --mantis-bad-tint: rgba(248, 113, 113, .13);
     --mantis-note: var(--warn, #fbbf24); --mantis-note-tint: rgba(251, 191, 36, .13);
-    --mantis-shadow: 0 10px 30px rgba(0, 0, 0, .55);
+    --mantis-shadow: 0 10px 30px rgba(0, 0, 0, .55); --mantis-glass-alpha: 92%;
+    --mantis-hair: rgba(242, 238, 230, .18);
   }
 }
 :root[data-theme="dark"] {
@@ -46,7 +52,8 @@
   --mantis-ink-2: var(--ink-2, #c3bcaf); --mantis-ink-3: var(--ink-3, #8e877b); --mantis-line: var(--line, #3a342c);
   --mantis-bad: var(--bad, #f87171); --mantis-bad-tint: rgba(248, 113, 113, .13);
   --mantis-note: var(--warn, #fbbf24); --mantis-note-tint: rgba(251, 191, 36, .13);
-  --mantis-shadow: 0 10px 30px rgba(0, 0, 0, .55);
+  --mantis-shadow: 0 10px 30px rgba(0, 0, 0, .55); --mantis-glass-alpha: 92%;
+  --mantis-hair: rgba(242, 238, 230, .18);
 }
 
 /* ---------------------------------------------------------------- the cursor layer */
@@ -62,17 +69,24 @@
 #mantisLayer .mantis-bubble .mantis-x { pointer-events: auto; }
 
 /* The MantisClaw page's own card (index.html) is the first thing on that page: it starts a little lower, so at the top
-   of the page the resting cursor and its name tag have a band of their own above the card's title, at every width (on
-   a wide window the connection chip shares that band, at the right). */
-#mantisIntro { margin-top: 36px; }
+   of the page the resting cursor, the presence badges and (on a wide window) the connection chip have a band of their
+   own at the right, above the card's title, at every width. */
+#mantisIntro { margin-top: 44px; }
 
 .mantis-cursor { position: absolute; left: 0; top: 0; transition: opacity .6s; -webkit-tap-highlight-color: transparent;
   -webkit-user-select: none; user-select: none; }
 .mantis-cursor[hidden] { display: none; }
-.mantis-cursor.mantis-docked { position: fixed; }      /* at rest: top left of the window, whatever the scroll */
-.mantis-cursor svg { display: block; overflow: visible; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .35)); }
-.mantis-cursor svg path { fill: var(--mantis-green); stroke: #fff; stroke-width: 1; stroke-linejoin: round;
-  paint-order: stroke; }                               /* the thin white edge keeps the arrow readable over video */
+.mantis-cursor.mantis-docked { position: fixed; }      /* at rest: top right of the window (or where it was dragged), whatever the scroll */
+.mantis-cursor svg { display: block; overflow: visible; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .4)); }
+/* a white edge round the arrow, as a system pointer has, so it reads over video and over the page's dark parts. The
+   stroke is painted under the fill: 3.2 px wide shows 1.6 px of white outside the green. */
+.mantis-cursor svg path { fill: var(--mantis-green); stroke: #fff; stroke-width: 3.2; stroke-linejoin: round;
+  paint-order: stroke; }
+/* the resting cursor can be dragged to another place: no scrolling or text selection starts from it */
+.mantis-cursor.mantis-int { touch-action: none; }
+.mantis-cursor.mantis-drag, .mantis-cursor.mantis-drag * { cursor: grabbing !important; }
+.mantis-cursor.mantis-drag svg { transform: scale(1.12); }
+.mantis-cursor.mantis-drag .mantis-flag { box-shadow: 0 4px 12px rgba(0, 0, 0, .3); }
 /* a 20 x 22 arrow is too small to tap: this invisible pad widens the target, and the name tag takes taps too */
 .mantis-cursor .mantis-hit { position: absolute; left: -14px; top: -12px; width: 48px; height: 46px; border-radius: 14px; }
 .mantis-cursor.mantis-int { cursor: pointer; }
@@ -105,10 +119,10 @@
 @keyframes mantis-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.09); } }
 .mantis-cursor.mantis-wave svg { animation: mantis-wave .9s ease-in-out 1; }
 @keyframes mantis-wave { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-14deg); } 55% { transform: rotate(10deg); } }
-/* once per page load (cursor.js): a glide in from just off the top left edge, easing in and out. The translate
+/* once per page load (cursor.js): a glide in from just off the top right edge, easing in and out. The translate
    property adds to the transform that holds the cursor at rest, and runs on the compositor. */
 .mantis-cursor.mantis-enter { animation: mantis-enter .8s cubic-bezier(.45, 0, .25, 1) 1 both; }
-@keyframes mantis-enter { from { translate: -64px -62px; opacity: 0; } 35% { opacity: 1; } to { translate: 0 0; opacity: 1; } }
+@keyframes mantis-enter { from { translate: 72px -62px; opacity: 0; } 35% { opacity: 1; } to { translate: 0 0; opacity: 1; } }
 .mantis-ring { position: absolute; border: 2.5px solid var(--mantis-green); border-radius: 50%; opacity: 0;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, .7), inset 0 0 0 1px rgba(255, 255, 255, .7);
   animation: mantis-ring 1s ease-out 2; }
@@ -153,60 +167,102 @@
 
 /* ---------------------------------------------------------------- the input at the cursor */
 
-/* Right under the resting cursor in the top left corner, with its tail pointing up at the arrow. At most as tall as the
-   part of the window that can be seen, less the ledger's button in the bottom left corner (with an on-screen keyboard
-   up, that is not much): the list of exchanges gives up its height first, so the header, the examples and the field
-   stay on screen. On a phone it opens at the bottom instead (below). */
-.mantis-chat { position: fixed; left: max(12px, env(safe-area-inset-left, 0px)); top: calc(var(--mantis-dock-y, 6px) + 46px);
-  width: min(360px, calc(100vw - 24px)); z-index: 2147482700; box-sizing: border-box; display: none;
-  max-height: calc(var(--mantis-vh, 100vh) - var(--mantis-dock-y, 6px) - 46px - 60px - var(--mantis-lift)); flex-direction: column;
-  background: var(--mantis-bg); color: var(--mantis-ink); border: 1px solid var(--mantis-line); border-radius: 14px;
-  box-shadow: var(--mantis-shadow); padding: 8px; font: 400 14px/1.45 var(--mantis-font); text-align: left; }
+/* Beside the resting cursor: chat.js sets left, top or bottom and max-height from where the cursor rests (below it in
+   the top band, above it if it was dragged near the bottom). Until then, under the top right corner. The list of
+   exchanges gives up its height first, so the header, the field and the suggestions stay on screen. On a phone it
+   opens at the bottom instead (below). */
+.mantis-chat { position: fixed; right: max(12px, env(safe-area-inset-right, 0px)); top: 52px;
+  width: min(372px, calc(100vw - 24px)); z-index: 2147482700; box-sizing: border-box; display: none;
+  max-height: calc(var(--mantis-vh, 100vh) - 64px); flex-direction: column;
+  background: var(--mantis-bg); color: var(--mantis-ink); border: 1px solid var(--mantis-line); border-radius: 16px;
+  box-shadow: var(--mantis-shadow); padding: 6px 8px 8px; font: 400 14px/1.45 var(--mantis-font); text-align: left;
+  animation: mantis-in .16s ease-out 1; }
 .mantis-chat.mantis-open { display: flex; }
+.mantis-chat.mantis-above { animation-name: mantis-in-up; }
+@keyframes mantis-in { from { opacity: 0; transform: translateY(-6px) scale(.985); } to { opacity: 1; transform: none; } }
+@keyframes mantis-in-up { from { opacity: 0; transform: translateY(6px) scale(.985); } to { opacity: 1; transform: none; } }
 .mantis-chat > * { flex: none; }
-.mantis-chat > .mantis-log { flex: 0 1 auto; min-height: 0; }
+.mantis-chat > .mantis-logwrap { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .mantis-chat *, .mantis-ledger * { box-sizing: border-box; }
-/* the tail points up at the resting cursor */
-.mantis-chat::after { content: ""; position: absolute; top: -6px; left: var(--mantis-tail, 14px); width: 10px;
-  height: 10px; background: inherit; border-left: 1px solid var(--mantis-line); border-top: 1px solid var(--mantis-line);
-  transform: rotate(45deg); }
 /* A phone: the input opens at the bottom of the window, right above an on-screen keyboard and above the ledger's
    button and the connection chip that share the bottom edge, where a thumb reaches the field. However full it gets it
-   ends below the resting cursor at the top (52px down), and there is no tail: the cursor is far away. */
+   ends below the resting cursor and the badges at the top (52px down). */
 @media (max-width: 640px) {
   .mantis-chat { left: auto; right: max(12px, env(safe-area-inset-right, 0px)); top: auto;
-    bottom: calc(76px + var(--mantis-lift) + var(--mantis-kb)); max-height: calc(var(--mantis-vh, 100vh) - 128px - var(--mantis-lift)); }
-  .mantis-chat::after { display: none; }
+    bottom: calc(76px + var(--mantis-lift) + var(--mantis-kb)); max-height: calc(var(--mantis-vh, 100vh) - 128px - var(--mantis-lift));
+    animation-name: mantis-in-up; }
 }
-/* the header: whose input this is, and how fast the last answer came */
-.mantis-chat .mantis-head { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 6px; padding: 1px 4px 6px;
-  border-bottom: 1px solid var(--mantis-line); }
+
+/* the header: whose input this is, the model it talks to (quiet), and the few settings */
+.mantis-chat .mantis-head { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; padding: 2px 0 4px 6px; min-height: 30px; }
 .mantis-chat .mantis-title { flex: none; display: inline-flex; align-items: center; gap: 6px; font: 700 11px/1.6 var(--mantis-font);
   letter-spacing: .5px; text-transform: uppercase; color: var(--mantis-green-ink); }
 .mantis-chat .mantis-title i { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--mantis-green); }
-.mantis-chat .mantis-head-speed { flex: 1 1 auto; min-width: 0; text-align: right; }
-.mantis-chat .mantis-head-speed .mantis-stats { justify-content: flex-end; }
-/* the speed readout: the figures first, in a row; the model and the GPU under them. Also under each turn of the ledger. */
+.mantis-chat .mantis-head-model { flex: 1 1 auto; min-width: 0; font: 500 12px/1.3 var(--mantis-font); color: var(--mantis-ink-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mantis-chat .mantis-head-model[hidden] { display: block; visibility: hidden; }
+.mantis-chat .mantis-head .mantis-icon { width: 28px; height: 28px; border-radius: 8px; }
+.mantis-chat .mantis-head .mantis-icon svg { width: 16px; height: 16px; }
+.mantis-chat button.mantis-close { flex: none; width: 28px; height: 28px; margin: 0; padding: 0; border: 0; border-radius: 8px;
+  background: transparent; color: var(--mantis-ink-2); font: 400 20px/28px var(--mantis-font); text-align: center; cursor: pointer; }
+.mantis-chat button.mantis-close:hover { background: var(--mantis-bg-2); color: var(--mantis-ink); }
+
+/* the speed readout: the figures first, in a row; the model and the GPU under them. Under each turn of the ledger, and
+   under an answer in the input when its quiet line is opened. */
 .mantis-speed { font: 400 11.5px/1.45 var(--mantis-mono); color: var(--mantis-ink-2); overflow-wrap: anywhere; }
 .mantis-stats { display: flex; flex-wrap: wrap; gap: 0 10px; }
 .mantis-stat { white-space: nowrap; }
 .mantis-stat b { font-weight: 700; font-size: 12.5px; color: var(--mantis-ink); }
 .mantis-speed-what { display: block; }
 .mantis-speed.mantis-practice .mantis-speed-what, .mantis-practice-note { color: var(--mantis-note); font-weight: 600; }
-.mantis-practice-note { font: 600 11.5px/1.4 var(--mantis-font); padding: 2px 0 0 10px; }
-.mantis-chat .mantis-log { list-style: none; margin: 0 0 6px; padding: 0 2px; max-height: min(34vh, 230px);
-  overflow-y: auto; overscroll-behavior: contain; }
+.mantis-practice-note { font: 600 11.5px/1.4 var(--mantis-font); padding: 2px 0 0 2px; }
+
+/* the exchanges: a short chat that scrolls. A fade where there is more, a thin scrollbar while the pointer is over it,
+   and "Latest" when the reader has scrolled up (chat.js). */
+.mantis-chat .mantis-logwrap { position: relative; }
+.mantis-chat .mantis-log { list-style: none; margin: 0 0 6px; padding: 2px 4px 2px 2px; max-height: min(42vh, 340px); min-height: 0;
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: transparent transparent; outline: none; }
+.mantis-chat .mantis-log:hover, .mantis-chat .mantis-log:focus-within { scrollbar-color: color-mix(in srgb, var(--mantis-ink-3) 70%, transparent) transparent; }
+.mantis-chat .mantis-log::-webkit-scrollbar { width: 8px; }
+.mantis-chat .mantis-log::-webkit-scrollbar-thumb { background: transparent; border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+.mantis-chat .mantis-log:hover::-webkit-scrollbar-thumb { background-color: var(--mantis-ink-3); }
 .mantis-chat .mantis-log:empty { display: none; }
-.mantis-chat .mantis-ex { margin: 0 0 8px; padding: 0; }
+.mantis-chat .mantis-logwrap.mantis-more-above .mantis-log { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 26px);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 26px); }
+.mantis-chat .mantis-logwrap.mantis-more-below .mantis-log { -webkit-mask-image: linear-gradient(to top, transparent 0, #000 26px);
+  mask-image: linear-gradient(to top, transparent 0, #000 26px); }
+.mantis-chat .mantis-logwrap.mantis-more-above.mantis-more-below .mantis-log {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 26px, #000 calc(100% - 26px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 26px, #000 calc(100% - 26px), transparent 100%); }
+.mantis-chat button.mantis-jump { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); width: auto; height: auto; margin: 0;
+  padding: 4px 11px; font: 600 12px/1.2 var(--mantis-font); color: var(--mantis-ink); background: var(--mantis-bg);
+  border: 1px solid var(--mantis-line); border-radius: 99px; box-shadow: 0 2px 10px rgba(0, 0, 0, .16); cursor: pointer; z-index: 1; }
+.mantis-chat button.mantis-jump[hidden] { display: none; }
+.mantis-chat button.mantis-jump.mantis-new { color: #fff; background: var(--mantis-green); border-color: var(--mantis-green); }
+.mantis-chat button.mantis-jump:focus-visible { outline: 2px solid var(--mantis-green); outline-offset: 2px; }
+.mantis-chat .mantis-ex { margin: 0 0 10px; padding: 0; }
 .mantis-chat .mantis-ex:last-child { margin-bottom: 2px; }
-.mantis-ask { display: block; width: fit-content; max-width: 88%; margin: 2px 0 4px auto; padding: 4px 9px;
-  border-radius: 10px 10px 2px 10px; background: var(--mantis-bg-2); border: 1px solid var(--mantis-line);
+.mantis-ask { display: block; width: fit-content; max-width: 88%; margin: 2px 0 4px auto; padding: 5px 10px;
+  border-radius: 12px 12px 3px 12px; background: var(--mantis-bg-2); border: 1px solid var(--mantis-line);
   font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; color: var(--mantis-ink); }
 /* asked by an outside agent, not typed here: on the other side, and marked */
-.mantis-remote .mantis-ask { margin-left: 0; margin-right: auto; border-radius: 10px 10px 10px 2px; border-style: dashed; color: var(--mantis-ink-2); }
-.mantis-wait { font-size: 12.5px; color: var(--mantis-ink-2); padding: 2px 0 2px 10px; }
+.mantis-remote .mantis-ask { margin-left: 0; margin-right: auto; border-radius: 12px 12px 12px 3px; border-style: dashed; color: var(--mantis-ink-2); }
+.mantis-wait { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--mantis-ink-2); padding: 2px 0 2px 2px; }
+.mantis-wait.mantis-warm { color: var(--mantis-ink); }
+.mantis-spin { flex: none; width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--mantis-green-tint);
+  border-top-color: var(--mantis-green); animation: mantis-spin .8s linear infinite; }
+@keyframes mantis-spin { to { transform: rotate(360deg); } }
+/* under an answer: how fast it came, quietly; a click opens the whole readout */
+.mantis-chat .mantis-meta { margin: 1px 0 0 2px; font: 400 11px/1.4 var(--mantis-font); color: var(--mantis-ink-2); }
+.mantis-chat .mantis-meta summary { display: inline-block; cursor: pointer; list-style: none; border-radius: 6px; padding: 0 4px 0 0; }
+.mantis-chat .mantis-meta summary::-webkit-details-marker { display: none; }
+.mantis-chat .mantis-meta summary::after { content: " \25BE"; opacity: .7; }
+.mantis-chat .mantis-meta[open] summary::after { content: " \25B4"; }
+.mantis-chat .mantis-meta summary:hover { color: var(--mantis-ink); }
+.mantis-chat .mantis-meta summary:focus-visible { outline: 2px solid var(--mantis-green); outline-offset: 1px; }
+.mantis-chat .mantis-meta .mantis-speed { margin: 3px 0 2px; padding: 5px 8px; border-radius: 8px; background: var(--mantis-bg-2); }
 
-/* one line of what happened; the same markup is used in the input's short list and in the ledger */
+/* one line of what happened; the same markup is used in the input's list and in the ledger */
 .mantis-entries { list-style: none; margin: 0; padding: 0; }
 .mantis-entry { display: block; margin: 3px 0; padding: 3px 6px 3px 8px; border-left: 3px solid var(--mantis-line);
   border-radius: 0 6px 6px 0; font-size: 12.5px; line-height: 1.4; color: var(--mantis-ink); overflow-wrap: anywhere; }
@@ -224,13 +280,17 @@
 .mantis-entry .mantis-by { display: inline-block; margin-left: 6px; padding: 0 6px; border: 1px solid var(--mantis-line);
   border-radius: 99px; font: 600 11px/1.5 var(--mantis-font); color: var(--mantis-ink-2); white-space: nowrap; }
 .mantis-entry .mantis-checked { color: var(--mantis-ink-2); }
+/* In the input's list the answer reads as Mantis speaking, and what was done as a quiet line under it; refusals keep
+   their red, their rule and their reason, as in the ledger. */
+.mantis-chat .mantis-entry.mantis-said { border-left: 0; padding: 2px 2px 0; font-size: 13.5px; line-height: 1.45; }
+.mantis-chat .mantis-entry.mantis-said .mantis-tag { display: none; }
+.mantis-chat .mantis-entry.mantis-did { border-left-width: 2px; padding: 1px 6px 1px 8px; font-size: 12px; color: var(--mantis-ink-2); }
+.mantis-chat .mantis-entry.mantis-did .mantis-why { display: none; }
 
-.mantis-chat .mantis-need { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; padding: 6px 8px;
-  border: 1px dashed var(--mantis-line); border-radius: 9px; font-size: 13px; line-height: 1.35; color: var(--mantis-ink-2); }
+.mantis-chat .mantis-need { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; padding: 7px 8px;
+  border: 1px dashed var(--mantis-hair); border-radius: 10px; font-size: 13px; line-height: 1.35; color: var(--mantis-ink-2); }
 .mantis-chat .mantis-need[hidden] { display: none; }
-.mantis-chat .mantis-need span { flex: 1 1 auto; min-width: 0; }
-.mantis-chat .mantis-need { flex-wrap: wrap; }
-.mantis-chat .mantis-need span { flex-basis: 150px; }
+.mantis-chat .mantis-need span { flex: 1 1 150px; min-width: 0; }
 .mantis-chat .mantis-need.mantis-nudge { border-style: solid; border-color: var(--mantis-green); color: var(--mantis-ink);
   background: var(--mantis-green-tint); }
 /* practice mode is on: say so for as long as it is, in a colour that is neither "fine" nor "wrong" */
@@ -240,37 +300,36 @@
   padding: 6px 10px; border: 1px solid var(--mantis-green); border-radius: 8px; background: var(--mantis-green);
   color: #fff; cursor: pointer; white-space: nowrap; }
 .mantis-chat button.mantis-btn[hidden] { display: none; }
-.mantis-chat button.mantis-btn.mantis-quiet { background: var(--mantis-bg); color: var(--mantis-ink); border-color: var(--mantis-line); }
+.mantis-chat button.mantis-btn.mantis-quiet { background: transparent; color: var(--mantis-ink); border-color: var(--mantis-hair); }
 .mantis-chat button.mantis-btn.mantis-quiet:hover { border-color: var(--mantis-ink-2); }
 
-/* example requests: tap one to send it */
-.mantis-chat .mantis-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 0 0 7px; padding: 0 2px; }
-.mantis-chat .mantis-chips[hidden] { display: none; }
-.mantis-chat .mantis-chips-label { font: 700 11px/1 var(--mantis-font); letter-spacing: .5px; text-transform: uppercase;
-  color: var(--mantis-ink-3); margin-right: 1px; }
-.mantis-chat button.mantis-chip { flex: none; width: auto; height: auto; max-width: 100%; margin: 0; padding: 4px 9px;
-  font: 500 12.5px/1.3 var(--mantis-font); color: var(--mantis-ink); background: var(--mantis-bg-2);
-  border: 1px solid var(--mantis-line); border-radius: 99px; cursor: pointer; white-space: nowrap; overflow: hidden;
-  text-overflow: ellipsis; }
-.mantis-chat button.mantis-chip:hover { border-color: var(--mantis-green); background: var(--mantis-green-tint); }
-.mantis-chat button.mantis-chip:focus-visible { outline: 2px solid var(--mantis-green); outline-offset: 1px; }
-
-.mantis-chat .mantis-row { display: flex; align-items: center; gap: 4px; margin: 0; padding: 0; }
-.mantis-chat input.mantis-input { flex: 1 1 auto; min-width: 0; width: auto; height: 38px; margin: 0; padding: 0 10px;
-  font: 400 14px/1.2 var(--mantis-font); color: var(--mantis-ink); background: var(--mantis-bg-2);
-  border: 1px solid var(--mantis-line); border-radius: 9px; outline: none; }
-.mantis-chat input.mantis-input::placeholder { color: var(--mantis-ink-3); opacity: 1; }
-.mantis-chat input.mantis-input:focus { border-color: var(--mantis-green); box-shadow: 0 0 0 2px var(--mantis-green-tint); }
-.mantis-chat button.mantis-icon { flex: none; display: inline-grid; place-items: center; width: 36px; height: 38px;
+/* the field: one box, as in the Claude and ChatGPT composers. The text on top grows with what is typed or heard, up to
+   a few lines, then scrolls (chat.js); the microphone, the push-to-talk hint and send sit under it. */
+.mantis-chat .mantis-composer { position: relative; display: flex; flex-direction: column; margin: 0; padding: 4px 4px 4px 6px;
+  background: var(--mantis-bg-2); border: 1px solid var(--mantis-hair); border-radius: 13px; }
+.mantis-chat .mantis-composer:focus-within { border-color: var(--mantis-green); box-shadow: 0 0 0 3px var(--mantis-green-tint); }
+.mantis-chat textarea.mantis-input { display: block; width: 100%; min-width: 0; height: auto; min-height: 30px; max-height: none; margin: 0;
+  padding: 6px 4px 2px; font: 400 14px/1.45 var(--mantis-font); color: var(--mantis-ink); background: transparent; border: 0;
+  border-radius: 0; outline: none; box-shadow: none; resize: none; overflow-y: hidden; overflow-wrap: anywhere; white-space: pre-wrap; }
+.mantis-chat textarea.mantis-input.mantis-scrolls { overflow-y: auto; scrollbar-width: thin; }
+.mantis-chat textarea.mantis-input::placeholder { color: var(--mantis-ink-2); opacity: .85; }
+.mantis-chat .mantis-tools { display: flex; align-items: center; gap: 2px; }
+.mantis-chat .mantis-ptt { flex: 1 1 auto; min-width: 0; padding-left: 4px; font: 400 11.5px/1.3 var(--mantis-font); color: var(--mantis-ink-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mantis-chat .mantis-ptt[hidden] { display: block; visibility: hidden; }
+.mantis-chat .mantis-ptt kbd { font: 600 11px/1 var(--mantis-mono); padding: 1px 5px; border: 1px solid var(--mantis-line); border-bottom-width: 2px;
+  border-radius: 4px; background: var(--mantis-bg); color: var(--mantis-ink); }
+.mantis-chat button.mantis-icon { flex: none; display: inline-grid; place-items: center; width: 32px; height: 32px;
   margin: 0; padding: 0; border: 1px solid transparent; border-radius: 9px; background: transparent;
   color: var(--mantis-ink-2); cursor: pointer; }
 .mantis-chat button.mantis-icon[hidden] { display: none; }
 .mantis-chat button.mantis-icon svg { display: block; }
-.mantis-chat button.mantis-icon:hover { background: var(--mantis-bg-2); color: var(--mantis-ink); }
+.mantis-chat button.mantis-icon:hover { background: var(--mantis-bg); color: var(--mantis-ink); }
+.mantis-chat .mantis-head button.mantis-icon:hover { background: var(--mantis-bg-2); }
 .mantis-chat button.mantis-icon:focus-visible, .mantis-chat button.mantis-btn:focus-visible,
 .mantis-chat button.mantis-close:focus-visible { outline: 2px solid var(--mantis-green); outline-offset: 1px; }
-.mantis-chat button.mantis-send { background: var(--mantis-green); color: #fff; border-color: var(--mantis-green); }
-.mantis-chat button.mantis-send:hover { background: var(--mantis-green); color: #fff; filter: brightness(1.08); }
+.mantis-chat button.mantis-send { margin-left: auto; border-radius: 50%; background: var(--mantis-green); color: #fff; border-color: var(--mantis-green); }
+.mantis-chat button.mantis-send:hover { background: var(--mantis-green); color: #fff; filter: brightness(1.1); }
 .mantis-chat button.mantis-speak .mantis-slash { display: inline; }
 .mantis-chat button.mantis-speak[aria-pressed="true"] { color: var(--mantis-green-ink); background: var(--mantis-green-tint); }
 .mantis-chat button.mantis-speak[aria-pressed="true"] .mantis-slash { display: none; }
@@ -279,20 +338,78 @@
 :root[data-theme="dark"] .mantis-chat button.mantis-mic[aria-pressed="true"] { color: #14120e; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .mantis-chat button.mantis-mic[aria-pressed="true"] { color: #14120e; } }
 @keyframes mantis-listen { 0%, 100% { opacity: 1; } 50% { opacity: .6; } }
-.mantis-chat .mantis-hint { min-height: 0; margin: 0; padding: 0 4px; font-size: 12px; line-height: 1.4; color: var(--mantis-ink-2); }
+/* once per opening: a small pop and a ripple round the field, so the eye finds where to type */
+.mantis-chat .mantis-composer.mantis-ripple { animation: mantis-pop .45s .1s cubic-bezier(.3, 1.5, .5, 1) 1; }
+.mantis-chat .mantis-composer.mantis-ripple::after { content: ""; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none;
+  animation: mantis-ripple .9s .1s ease-out 1 both; }
+@keyframes mantis-pop { 0% { transform: scale(1); } 35% { transform: scale(1.025); } 100% { transform: scale(1); } }
+@keyframes mantis-ripple { 0% { box-shadow: 0 0 0 0 rgba(40, 129, 74, .55); } 100% { box-shadow: 0 0 0 12px rgba(40, 129, 74, 0); } }
+
+.mantis-chat .mantis-hint { min-height: 0; margin: 0; padding: 0 6px; font-size: 12px; line-height: 1.4; color: var(--mantis-ink-2); }
 .mantis-chat .mantis-hint:not(:empty) { margin-top: 5px; }
 .mantis-chat .mantis-hint.mantis-error { color: var(--mantis-bad); }
-.mantis-chat button.mantis-close { position: absolute; top: -9px; right: -9px; width: 22px; height: 22px; margin: 0; padding: 0;
-  border-radius: 50%; background: var(--mantis-bg); border: 1px solid var(--mantis-line); color: var(--mantis-ink-2);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, .14); font: 400 14px/20px var(--mantis-font); text-align: center; cursor: pointer; }
-.mantis-chat button.mantis-close:hover { color: var(--mantis-ink); border-color: var(--mantis-ink-2); }
+
+/* suggestions, under the field and lighter than it: no fill, a hairline, the page's secondary ink */
+.mantis-chat .mantis-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 5px; margin: 7px 0 0; padding: 0 2px; }
+.mantis-chat .mantis-chips[hidden] { display: none; }
+.mantis-chat .mantis-chips-label { font: 600 11px/1 var(--mantis-font); color: var(--mantis-ink-2); margin: 0 2px 0 3px; }
+.mantis-chat button.mantis-chip { flex: none; display: inline-flex; align-items: center; gap: 4px; width: auto; height: auto; max-width: 100%; margin: 0;
+  padding: 3px 9px; font: 500 12px/1.3 var(--mantis-font); color: var(--mantis-ink-2); background: transparent;
+  border: 1px solid var(--mantis-hair); border-radius: 99px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mantis-chat button.mantis-chip:hover { color: var(--mantis-ink); border-color: var(--mantis-green); background: var(--mantis-green-tint); }
+.mantis-chat button.mantis-chip:focus-visible { outline: 2px solid var(--mantis-green); outline-offset: 1px; }
+/* the safety demo: a shield, a dashed edge, and what to expect */
+.mantis-chat button.mantis-chip.mantis-demo { border-style: dashed; }
+.mantis-chat button.mantis-chip.mantis-demo .mantis-shield { flex: none; color: var(--mantis-bad); }
+.mantis-chat button.mantis-chip.mantis-demo .mantis-demo-tag { font-size: 11px; font-style: italic; color: var(--mantis-ink-2); }
+.mantis-chat button.mantis-chip.mantis-demo .mantis-demo-tag::before { content: "\00b7 "; font-style: normal; }
+
 @media (pointer: coarse) {
-  .mantis-chat input.mantis-input { height: 44px; font-size: 16px; }   /* 16px: a phone does not zoom in on focus */
-  .mantis-chat button.mantis-icon { width: 42px; height: 44px; }
-  .mantis-chat button.mantis-close { width: 28px; height: 28px; top: -12px; right: -8px; line-height: 26px; }
+  .mantis-chat textarea.mantis-input { font-size: 16px; min-height: 36px; }   /* 16px: a phone does not zoom in on focus */
+  .mantis-chat button.mantis-icon { width: 42px; height: 42px; }
+  .mantis-chat .mantis-head .mantis-icon, .mantis-chat button.mantis-close { width: 36px; height: 36px; }
   .mantis-chat button.mantis-chip { padding: 7px 11px; font-size: 13px; }
   .mantis-chat button.mantis-btn { padding: 9px 12px; }
 }
+
+/* ---------------------------------------------------------------- who is here: presence badges, top right */
+
+/* Round badges as in Google Docs (and in tiny-ai's lessons): Mantis's arrow on green, an outside agent's initial on a
+   colour of its own, slightly overlapping, each with a dot for what it is doing. agent.js sets "right" so that the row
+   ends just left of the connection chip. */
+.mantis-badges { position: fixed; top: 10px; right: 12px; z-index: 2147482000; display: flex; align-items: center; height: 30px;
+  padding-left: 6px; }
+.mantis-badges[hidden] { display: none; }
+.mantis-badges button.mantis-badge { position: relative; flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin: 0 0 0 -6px;
+  padding: 0; border-radius: 50%; border: 2px solid var(--mantis-bg); background: var(--mantis-green); color: #fff;
+  font: 700 12px/1 var(--mantis-font); box-shadow: 0 1px 4px rgba(0, 0, 0, .22); cursor: pointer; transition: transform .15s; }
+.mantis-badges button.mantis-badge:hover, .mantis-badges button.mantis-badge:focus-visible { transform: translateY(-1px); z-index: 1; }
+.mantis-badges button.mantis-badge:focus-visible { outline: 2px solid var(--mantis-ink); outline-offset: 2px; }
+.mantis-badges button.mantis-badge svg { display: block; margin: 1px 0 0 2px; }
+.mantis-badges button.mantis-badge svg path { fill: #fff; }
+.mantis-badge-dot { position: absolute; right: -3px; bottom: -3px; width: 10px; height: 10px; border-radius: 50%;
+  border: 2px solid var(--mantis-bg); background: #22a35a; }
+.mantis-badge.mantis-is-thinking .mantis-badge-dot { background: #d4a017; animation: mantis-blink 1.2s steps(1) infinite; }
+.mantis-badge.mantis-is-acting .mantis-badge-dot { background: #22a35a; box-shadow: 0 0 0 0 rgba(34, 163, 90, .6); animation: mantis-acting 1s ease-out infinite; }
+.mantis-badge.mantis-mcp.mantis-is-idle .mantis-badge-dot { background: #9a9388; }
+@keyframes mantis-blink { 50% { opacity: .25; } }
+@keyframes mantis-acting { to { box-shadow: 0 0 0 6px rgba(34, 163, 90, 0); } }
+/* what a badge stands for, on hover or focus */
+.mantis-badge-tip { position: fixed; z-index: 2147482900; width: max-content; max-width: min(300px, calc(100vw - 16px)); display: grid; gap: 2px;
+  padding: 9px 11px; border-radius: 11px; border: 1px solid var(--mantis-line); background: var(--mantis-bg); color: var(--mantis-ink);
+  box-shadow: var(--mantis-shadow); font: 400 12.5px/1.4 var(--mantis-font); pointer-events: none; }
+.mantis-badge-tip[hidden] { display: none; }
+.mantis-badge-tip b { font-weight: 700; font-size: 13px; }
+.mantis-badge-tip .mantis-tip-state { color: var(--mantis-green-ink); font-weight: 600; }
+.mantis-badge-tip .mantis-tip-note { color: var(--mantis-ink-2); font-size: 12px; }
+/* someone arrived: a toast under the badges that goes by itself */
+.mantis-toast { position: fixed; top: 48px; right: 14px; z-index: 2147482900; display: flex; align-items: center; gap: 7px; max-width: calc(100vw - 28px);
+  padding: 7px 13px; border-radius: 99px; border: 1px solid var(--mantis-line); background: var(--mantis-bg); color: var(--mantis-ink);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .15); font: 600 12.5px/1.3 var(--mantis-font); opacity: 0; transform: translateY(-6px);
+  visibility: hidden; transition: opacity .3s, transform .3s, visibility 0s .3s; pointer-events: none; }
+/* hidden, it is not painted at all: a blurred backdrop over a page whose video repaints every frame is not free */
+.mantis-toast.mantis-on { opacity: 1; transform: none; visibility: visible; transition: opacity .3s, transform .3s; }
+.mantis-toast i { flex: none; width: 8px; height: 8px; border-radius: 50%; }
 
 /* ---------------------------------------------------------------- the ledger: "What the agent did" */
 
@@ -361,13 +478,30 @@
 .mantis-ledger.mantis-inline.mantis-open .mantis-chev { transform: rotate(225deg); margin: 3px 2px 0 0; }
 
 @media (prefers-reduced-motion: reduce) {
-  .mantis-cursor, .mantis-bubble, .mantis-chev { transition: none; }
+  .mantis-cursor, .mantis-bubble, .mantis-chev, .mantis-toast, .mantis-badges button.mantis-badge { transition: none; }
   .mantis-cursor.mantis-enter, .mantis-cursor.mantis-breathe svg, .mantis-cursor.mantis-wave svg, .mantis-dots b,
-  .mantis-chat button.mantis-mic[aria-pressed="true"] { animation: none; }
+  .mantis-chat button.mantis-mic[aria-pressed="true"], .mantis-chat, .mantis-chat .mantis-composer.mantis-ripple,
+  .mantis-chat .mantis-composer.mantis-ripple::after, .mantis-badge .mantis-badge-dot { animation: none; }
+  .mantis-spin { animation-duration: 2.4s; }           /* still turning, slowly: the one sign that something is under way */
+  .mantis-cursor.mantis-drag svg { transform: none; }
   .mantis-cursor.mantis-busy::before { animation: none; opacity: .18; }   /* thinking: a still halo instead of a pulse */
   .mantis-dots b { opacity: 1; }
   .mantis-cursor.mantis-int:hover svg { transform: none; }
   /* the ring still marks where the cursor landed, but it fades in place instead of growing */
   .mantis-ring { animation: mantis-ring-still 1.6s linear 1; }
   @keyframes mantis-ring-still { 0% { opacity: .9; } 100% { opacity: 0; } }
+}
+
+/* ---------------------------------------------------------------- frosted glass */
+
+/* Last in the file, so that it wins over each panel's solid background above. The panels show the page through them,
+   blurred, as macOS and iOS sheets do: the page stays in view and the panel still reads as one surface. Where the
+   browser has no backdrop-filter, or the reader asked for less transparency, they are solid. */
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) and (background: color-mix(in srgb, red 50%, transparent)) {
+  .mantis-chat, .mantis-ledger-body, .mantis-badge-tip, .mantis-toast.mantis-on {
+    background: color-mix(in srgb, var(--mantis-bg) var(--mantis-glass-alpha), transparent);
+    -webkit-backdrop-filter: blur(18px) saturate(1.6); backdrop-filter: blur(18px) saturate(1.6); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .mantis-chat, .mantis-ledger-body, .mantis-badge-tip, .mantis-toast { background: var(--mantis-bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }

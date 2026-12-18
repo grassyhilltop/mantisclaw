@@ -1,12 +1,15 @@
 /* MantisClaw: the agent's cursor.
 
    A labelled arrow that flies to the control the agent is about to press, pulses a ring where it lands and can say a
-   line in a speech bubble. It rests in the top left corner of the window, just above the page's title at the top of
-   the page, and stays in that corner as the page scrolls; a tap on it there opens the input (chat.js). Once per page
-   load it glides in from just off the top left edge (0.8 s, and not at all with reduced motion), so a newcomer sees
-   that it is alive. The look and the motion follow the "bring your own AI" cursor of the tiny-ai lessons: the same
-   arrow and name tag, a flight that bows like a hand moving (a quadratic Bezier) and eases in and out, a ring on
-   arrival.
+   line in a speech bubble. It rests in the top right corner of the window, in the band above the page's title, just
+   left of the badges and the connection chip that share that corner, and stays there (position: fixed) as the page
+   scrolls; a tap on it there opens the input (chat.js). A person can drag the resting cursor anywhere else: that place
+   is kept in localStorage (per origin), kept inside the window when it changes size, and a double-click on the cursor,
+   or the input's "back to the corner" button, puts it back. A press that moves less than a few pixels is a tap. Once
+   per page load it glides in from just off the top right edge (0.8 s, and not at all with reduced motion), so a
+   newcomer sees that it is alive. The look and the motion follow the "bring your own AI" cursor of the tiny-ai
+   lessons: the same arrow and name tag, a flight that bows like a hand moving (a quadratic Bezier) and eases in and
+   out, a ring on arrival.
 
      Mantis.cursor.show(label)             make it visible; the first time it glides in to its resting place
      Mantis.cursor.moveTo(target, {note})  -> Promise<boolean>, resolved on arrival (false if another move took over).
@@ -16,10 +19,13 @@
      Mantis.cursor.dock()                  -> Promise<boolean>; back to the resting place, where it stays as the page scrolls
 
    Also: hide(), hush() (take the bubble down), busy(on) (dots after the name and a slow pulse round the arrow while
-   the agent waits for its model), awake(on) (kept for callers; the cursor no longer fades), state(), dockSpot(), el,
-   on("tap" | "aim" | "arrive", fn). show(label) with a new label renames the cursor: the agent uses that to say who
-   is driving. "aim" fires once the page has scrolled the target into view and before the cursor leaves for it, with
-   the target's place in the window, so that anything lying over that spot can step aside.
+   the agent waits for its model), awake(on) (kept for callers; the cursor no longer fades), state(), dockSpot(),
+   resetSpot() (the resting place back to the top right corner), relayout() (measure the corner again), el,
+   on("tap" | "aim" | "arrive" | "place" | "moved", fn). show(label) with a new label renames the cursor: the agent
+   uses that to say who is driving. "aim" fires once the page has scrolled the target into view and before the cursor
+   leaves for it, with the target's place in the window, so that anything lying over that spot can step aside.
+   "place" fires whenever the resting cursor is set down (a resize, a drag, a new label), with its tip in window
+   pixels; "moved" when a person dragged it or put it back.
 
    Styles are in mantis.css. Nothing in the cursor's layer takes a click except the resting cursor and a bubble's
    close button, so it can never sit between a person and a control. */
@@ -32,12 +38,16 @@
   const LABEL = NAME + " \u00b7 AI";
   const ARROW = "M2 1l14 9.5-6.2 1.3L13 20l-3.4 1.4-3.2-8.2L2 17z";
   const HOLD_MS = 25000;         // left out on the page with nobody driving it: go back to the resting place
-  const DOCK_X = 16, DOCK_Y = 6;  // the resting place: the arrow's tip, in window pixels from the top left corner
+  const DOCK_Y = 6;              // the resting place: the arrow's tip, this far down from the top of the window, ...
+  const EDGE = 12, GAP = 10;     // ... and its name tag ending GAP px left of the corner's badges and chip (EDGE px from the edge without them)
+  const CORNER = "#mantisLinkChip, #mantisBadges, [data-mantis-top]";   // fixed things of ours in the top right corner
+  const SPOT_KEY = "mantis.cursor.spot";   // where a person dragged the resting cursor: {ax: "l"|"r", x, ay: "t"|"b", y}
+  const SLOP_MOUSE = 5, SLOP_TOUCH = 10;   // a press that moves less than this is a tap, not a drag
   const LEDGER_BODY = ".mantis-ledger.mantis-float .mantis-ledger-body";   // the open ledger (agent.js), a bubble at rest keeps clear
   const motionQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
   const reduced = () => !!(motionQuery && motionQuery.matches);
 
-  const listeners = { tap: [], aim: [], arrive: [] };
+  const listeners = { tap: [], aim: [], arrive: [], place: [], moved: [] };
   function on(type, fn) {
     if (listeners[type] && typeof fn === "function") listeners[type].push(fn);
     return api;
@@ -50,7 +60,8 @@
   let label = LABEL;
   /* The arrow's tip. Viewport pixels while docked (the element is position: fixed then), document pixels otherwise. */
   let pos = { x: 0, y: 0 };
-  let docked = false, placed = false, shown = false, isBusy = false;
+  let docked = false, placed = false, shown = false, isBusy = false, fixedAt = false;   // fixedAt: pos is a resting place, in window pixels
+  let custom = loadSpot(), drag = null, justDragged = false;
   let anim = 0, endFlight = null, backstop = 0, moveSeq = 0, arcFlip = 1, at = null;   // at: the control the cursor points at
   let holdTimer = 0, bubbleTimer = 0, waveTimer = 0, pendingSay = null, saying = "", bubbleWatch = null;
 
@@ -78,7 +89,7 @@
     cursor.setAttribute("aria-label", "Talk to " + NAME);
     cursor.setAttribute("aria-expanded", "false");
     cursor.tabIndex = -1;
-    cursor.title = "Tap to talk to " + NAME;
+    cursor.title = "Tap to talk to " + NAME + " (or press /). Drag to move it; double-click to put it back in the corner.";
     cursor.innerHTML =
       '<i class="mantis-hit"></i>' +
       '<svg width="20" height="22" viewBox="0 0 20 22" aria-hidden="true"><path d="' + ARROW + '"/></svg>' +
@@ -89,14 +100,63 @@
     const tap = (e) => {
       e.stopPropagation();
       if (!cursor.classList.contains("mantis-int")) return;
+      /* the click that ends a drag is not a tap, and neither is the second click of a double-click (that one puts the
+         cursor back in its corner, and the input stays as the first click left it) */
+      if (justDragged || (e.type === "click" && e.detail > 1)) return;
       wave();                    // answer in the same frame as the tap, before anything slower happens
       wake();
       emit("tap", {});
     };
     cursor.addEventListener("click", tap);
+    cursor.addEventListener("dblclick", (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      if (cursor.classList.contains("mantis-int") && custom) resetSpot();
+    });
     cursor.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tap(e); }
     });
+    /* Dragging the resting cursor moves its resting place. Pointer events cover a mouse, a pen and a finger; the
+       cursor takes the pointer for the whole press, so a fast drag cannot slip off it. */
+    cursor.addEventListener("pointerdown", (e) => {
+      if (!cursor.classList.contains("mantis-int") || !docked || anim || (e.pointerType === "mouse" && e.button !== 0)) return;
+      drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, px: pos.x, py: pos.y, on: false,
+               slop: e.pointerType === "mouse" ? SLOP_MOUSE : SLOP_TOUCH };
+      try { cursor.setPointerCapture(e.pointerId); } catch (err) { /* the pointer is already gone */ }
+    });
+    cursor.addEventListener("pointermove", (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+      if (!drag.on) {
+        if (Math.sqrt(dx * dx + dy * dy) < drag.slop) return;
+        drag.on = true;
+        cursor.classList.add("mantis-drag");
+        if (cursor.getAnimations) cursor.getAnimations().forEach((a) => { try { a.cancel(); } catch (err) { /* over */ } });
+        killBubble();
+      }
+      e.preventDefault();
+      pos = clampSpot({ x: drag.px + dx, y: drag.py + dy });
+      apply();
+      publish();
+    });
+    const endDrag = (e) => {
+      if (!drag || (e && e.pointerId !== drag.id)) return;
+      const was = drag;
+      drag = null;
+      try { cursor.releasePointerCapture(was.id); } catch (err) { /* released already */ }
+      if (!was.on) return;
+      cursor.classList.remove("mantis-drag");
+      justDragged = true;                            // the click that follows this pointerup is not a tap
+      setTimeout(() => { justDragged = false; }, 80);
+      /* let go close to the corner it came from: that is the corner again, not a place a few pixels off it */
+      const home = clampSpot(defaultSpot());
+      saveSpot(Math.abs(pos.x - home.x) + Math.abs(pos.y - home.y) < 36 ? null : anchorOf(pos));
+      place(true);
+      emit("moved", { custom: !!custom });
+    };
+    cursor.addEventListener("pointerup", endDrag);
+    cursor.addEventListener("pointercancel", endDrag);
+    cursor.addEventListener("lostpointercapture", endDrag);
     cursor.addEventListener("mouseenter", () => {
       cursor.classList.add("mantis-hot");
       if (cursor.classList.contains("mantis-int") && !reduced()) {   // the three breaths are long over: breathe again
@@ -157,12 +217,58 @@
     if (up !== lifted) { lifted = up; document.documentElement.style.setProperty("--mantis-lift", up + "px"); }
     return up;
   }
-  /* The resting place, in viewport pixels: the top left corner, where people look first and where the page's title
-     is. The name tag hangs to the right of the arrow, so nothing of the cursor is cut off at any width; an on-screen
-     keyboard comes up from the bottom and never reaches it. */
+  /* The resting place, in viewport pixels. By default the top right corner, in the band above the page's title: the
+     arrow's tip DOCK_Y px from the top and its name tag ending just left of the badges and the connection chip when
+     they sit in that corner (the chip moves to the bottom edge on a narrow window), so the three read as one row and
+     none covers another. Where a person dragged it, there instead, measured from the nearest edges so that it stays
+     in the same corner of a window that changes size. Either way the whole cursor stays inside the window, and above
+     an on-screen keyboard. */
+  function extent() {                               // the cursor's box around its tip: the arrow, and the name tag right of it
+    const f = cursor && cursor.querySelector(".mantis-flag");
+    return { l: 4, t: 2, r: 13 + flagWidth(), b: 17 + ((f && f.offsetHeight) || 20) };
+  }
+  function clampSpot(p) {
+    const e = extent(), m = 4, w = vw(), h = vh() - keyboard();
+    return { x: Math.round(Math.max(m + e.l, Math.min(p.x, w - m - e.r))), y: Math.round(Math.max(m + e.t, Math.min(p.y, h - m - e.b))) };
+  }
+  function cornerLeft() {
+    const w = vw();
+    let left = w - EDGE;
+    document.querySelectorAll(CORNER).forEach((el) => {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && r.top < 50 && r.bottom < 80 && r.left > w / 3) left = Math.min(left, r.left - GAP);
+    });
+    return left;
+  }
+  function defaultSpot() { return { x: cornerLeft() - extent().r, y: DOCK_Y }; }
+  function loadSpot() {
+    try {
+      const s = JSON.parse(window.localStorage.getItem(SPOT_KEY) || "null");
+      return s && (s.ax === "l" || s.ax === "r") && (s.ay === "t" || s.ay === "b") && isFinite(s.x) && isFinite(s.y) ? s : null;
+    } catch (e) { return null; }
+  }
+  function saveSpot(s) {
+    custom = s;
+    try { if (s) window.localStorage.setItem(SPOT_KEY, JSON.stringify(s)); else window.localStorage.removeItem(SPOT_KEY); }
+    catch (e) { /* storage blocked: kept until the page reloads */ }
+  }
+  function anchorOf(p) {                            // a place in the window as distances from its nearest edges
+    const w = vw(), h = vh() - keyboard();
+    return { ax: p.x > w / 2 ? "r" : "l", x: Math.round(p.x > w / 2 ? w - p.x : p.x),
+             ay: p.y > h / 2 ? "b" : "t", y: Math.round(p.y > h / 2 ? h - p.y : p.y) };
+  }
   function dockSpot() {
     ensure();
-    return { x: DOCK_X, y: DOCK_Y };
+    if (!custom) return clampSpot(defaultSpot());
+    const h = vh() - keyboard();
+    return clampSpot({ x: custom.ax === "r" ? vw() - custom.x : custom.x, y: custom.ay === "b" ? h - custom.y : custom.y });
+  }
+  /* Back to the top right corner; a resting cursor glides there. */
+  function resetSpot() {
+    saveSpot(null);
+    if (cursor && docked && !anim) place(true);
+    emit("moved", { custom: false });
+    return api;
   }
   function docPos() {
     return docked ? { x: pos.x + window.scrollX, y: pos.y + window.scrollY } : { x: pos.x, y: pos.y };
@@ -173,6 +279,7 @@
   function undock() {
     pos = docPos();
     docked = false;
+    fixedAt = false;
     cursor.classList.remove("mantis-docked");
     apply();
   }
@@ -194,8 +301,8 @@
     if (docked) undock();
     let to = aim();
     let fx = pos.x, fy = pos.y;
-    /* a first appearance that is not at the resting place (show() handles that one): from just off the top left edge */
-    if (!placed) { fx = window.scrollX - 48; fy = window.scrollY - 56; placed = true; }
+    /* a first appearance that is not at the resting place (show() handles that one): from just off the top right edge */
+    if (!placed) { fx = window.scrollX + vw() + 48; fy = window.scrollY - 56; placed = true; }
     const dx = to.x - fx, dy = to.y - fy, dist = Math.sqrt(dx * dx + dy * dy) || 1;
     if (ms == null) ms = Math.min(2100, Math.max(560, 380 + dist * 0.85));
     if (reduced()) ms = 0;
@@ -311,10 +418,10 @@
     cursor.hidden = false;
     shown = true;
     if (!placed) { placed = true; dock({ instant: true }); enter(); }   // at rest at once, and a short glide to show it
-    else { wake(); if (docked && !anim) place(); }
+    else { wake(); if (docked && !anim) relayout(); }   // with whatever else changed in the corner this frame: one move, not two
     return api;
   }
-  /* Once per page load, a sign of life: the cursor glides in from just off the window's top left edge to its resting
+  /* Once per page load, a sign of life: the cursor glides in from just off the window's top right edge to its resting
      place and stops (0.8 s). It is already at rest underneath, so it takes a tap at once and nothing waits for it. A
      CSS animation of the translate property (mantis.css), which runs smoothly even while the page is busy loading its
      models. Not at all with reduced motion. */
@@ -363,14 +470,53 @@
     }));
   }
 
-  function place() {                                 // sit exactly on the resting place (after a resize, say)
+  /* Sit exactly on the resting place (after a resize, a new label, a change in the corner). A cursor that was resting
+     already glides there (glide: a short animation of the transform, none with reduced motion or while dragged). */
+  function place(glide) {
+    let from = fixedAt && !drag ? { x: pos.x, y: pos.y } : null;
+    const gliding = cursor.getAnimations ? cursor.getAnimations().filter((a) => a.id === "mantis-glide") : [];
+    if (from && gliding.length) {                    // already on its way somewhere: from where it is now, not where it was going
+      const r = cursor.getBoundingClientRect();
+      from = { x: r.left, y: r.top };
+      gliding.forEach((a) => { try { a.cancel(); } catch (e) { /* over */ } });
+    }
+    watchCorner();
     pos = dockSpot();
     apply();
+    fixedAt = true;
+    const d = from ? Math.abs(from.x - pos.x) + Math.abs(from.y - pos.y) : 0;
+    if (from && d > 1 && glide !== false && !reduced() && cursor.animate && !cursor.classList.contains("mantis-enter")) {
+      try {
+        cursor.animate([{ transform: "translate(" + from.x + "px," + from.y + "px)" }, { transform: "translate(" + pos.x + "px," + pos.y + "px)" }],
+                       { duration: Math.min(450, 220 + d * 0.4), easing: "cubic-bezier(.3,.7,.3,1)", id: "mantis-glide" });
+      } catch (e) { /* no animation: it is there already */ }
+    }
     lift();
-    /* where the resting cursor is, for the input that opens under it (mantis.css) */
+    publish();
+  }
+  /* where the resting cursor is, for the input that opens beside it (chat.js) */
+  function publish() {
     const root = document.documentElement.style;
     root.setProperty("--mantis-dock-x", Math.round(pos.x) + "px");
     root.setProperty("--mantis-dock-y", Math.round(pos.y) + "px");
+    emit("place", { x: pos.x, y: pos.y, custom: !!custom, dragging: !!(drag && drag.on) });
+  }
+  /* The corner's badges and chip change width (connected, a model's name, frames being sent): the resting place moves
+     with them. Measured a frame later, once whatever moved them has laid itself out. */
+  let cornerWatch = null, relayoutQueued = false;
+  const watched = new WeakSet();
+  function watchCorner() {
+    if (!window.ResizeObserver) return;
+    if (!cornerWatch) cornerWatch = new ResizeObserver(() => relayout());
+    document.querySelectorAll(CORNER).forEach((el) => { if (!watched.has(el)) { watched.add(el); cornerWatch.observe(el); } });
+  }
+  function relayout() {
+    if (relayoutQueued) return api;
+    relayoutQueued = true;
+    const run = () => { if (!relayoutQueued) return; relayoutQueued = false; settle(); };
+    requestAnimationFrame(run);
+    setTimeout(run, 120);                            // no animation frames in a hidden tab
+    return api;
   }
   function dock(opts) {
     ensure();
@@ -574,7 +720,7 @@
     const d = cursor ? docPos() : { x: 0, y: 0 };
     return { shown: shown, docked: docked, flying: !!anim, busy: isBusy, x: d.x, y: d.y, label: label,
              interactive: !!(cursor && cursor.classList.contains("mantis-int")),
-             saying: bubble ? saying : "" };
+             saying: bubble ? saying : "", moved: !!custom, dragging: !!(drag && drag.on) };
   }
 
   /* The window changed size, a keyboard came up, or a web font arrived and the name tag grew: stay on the spot. */
@@ -583,6 +729,8 @@
     root.setProperty("--mantis-kb", keyboard() + "px");
     root.setProperty("--mantis-vh", Math.round(v && Math.abs(v.scale - 1) <= 0.01 ? v.height : vh()) + "px");
     lift();
+    watchCorner();
+    if (drag && drag.on) return;                     // a person is moving it: it goes where the pointer goes
     if (cursor && docked && !anim) place();
     else orientFlag();
   }
@@ -596,7 +744,7 @@
 
   const api = {
     show: show, hide: hide, moveTo: moveTo, say: say, dock: dock, hush: function () { killBubble(); return api; },
-    busy: busy, awake: awake, state: state, dockSpot: dockSpot, on: on,
+    busy: busy, awake: awake, state: state, dockSpot: dockSpot, resetSpot: resetSpot, relayout: relayout, on: on,
     get el() { return ensure(); },
   };
   Mantis.cursor = api;

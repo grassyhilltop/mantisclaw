@@ -22,12 +22,23 @@
      Mantis.agent.ledger         [{t, kind: "did"|"refused"|"said"|"error", name, args, rule, reason, detail, turn}]
      Mantis.agent.turns          [{id, t, text, source, mode, timing, round_ms, entries, ...}]   the lines by request
      Mantis.agent.examples()     short example requests, built from what the page's manifest offers right now
+     Mantis.agent.demo()         {text, title} or null: one request that ends in a refusal the ledger lists, offered
+                                 (marked with a shield) as a safety demo
      Mantis.agent.speed          the last turn's speed: model, tokens per second, time on the server, round trip, GPU
-     Mantis.agent.on("queued" | "start" | "entry" | "end" | "mode", fn)   /   .renderEntry(e)   /   .renderSpeed(s)
+     Mantis.agent.presence()     who is in the room: [{id, kind: "mantis"|"mcp", name, state, ...}], drawn as badges
+     Mantis.agent.on("queued" | "start" | "entry" | "end" | "mode" | "presence", fn)   /   .renderEntry(e)   /
+                                 .renderSpeed(s)   /   .speedOf(turn)   /   .modelName(raw)   /   .gpuShort()
 
    The ledger is drawn on the page as a small panel, "What the agent did": every request, what was done with which
    arguments, what was refused and by which rule, what was said, and how long the model took. It goes into an element
    with id="mantisLedger" if the page has one, and floats at the bottom left otherwise.
+
+   Presence, as in a shared document: while a server is connected, round badges in the top right corner (left of the
+   page's connection chip) say who is in the room. One for Mantis, with a dot for what it is doing (idle, thinking:
+   waiting for its model, acting: pressing a control), and one for each outside agent that acted through the server's
+   MCP endpoint in the last 10 minutes, with the name it gave. Hovering or focusing one says what it is (the model and
+   the GPU, or "via MCP"); a click on Mantis's opens the input, on an outside agent's the ledger. A short toast says
+   when one arrives.
 
    This file never presses a control itself and never decides what is allowed: the page's own Mantis.actions.run
    does the pressing and re-checks every call, and the server's guard has already filtered the model's picks. Text
@@ -70,8 +81,10 @@
   let history = [];
   let seq = 0, queue = Promise.resolve(), waiting = 0, dockTimer = 0, busy = false;
   let practiceOn = false, driver = "local", driverTimer = 0, lastSpeed = null, lastTurn = null, linkWired = false;
+  let warmUrl = "";                     // the server whose model has answered once already (the first answer can take a minute)
+  let phase = "idle";                   // what Mantis is doing: "idle", "thinking" (waiting for its model) or "acting"
 
-  const listeners = { queued: [], start: [], entry: [], end: [], mode: [] };
+  const listeners = { queued: [], start: [], entry: [], end: [], mode: [], presence: [], wait: [] };
   function on(type, fn) {
     if (listeners[type] && typeof fn === "function") listeners[type].push(fn);
     return api;
@@ -94,6 +107,20 @@
     const info = linkInfo(), g = info && info.gpu;
     return typeof g === "string" && g.trim() ? clip(g.split("\n")[0].split(",")[0].trim(), 40) : "";
   }
+  function gpuShort() {                 // "Tesla T4" -> "T4", "NVIDIA L4" -> "L4"
+    return gpuName().replace(/^(NVIDIA|Tesla|GeForce|Quadro)\s+/i, "").replace(/^(Tesla|GeForce)\s+/i, "");
+  }
+  /* A model's name as people say it: "nemotron-3.5-bolt:e2b" -> "Nemotron 3.5 Bolt E2B". The exact name stays in the
+     speed details and the ledger. A name that does not look like that is shown as it is. */
+  function modelName(raw) {
+    const m = String(raw == null ? "" : raw).trim();
+    if (!m || /[\/\s]/.test(m) || !/[-:]/.test(m)) return clip(m, 40);
+    const at = m.indexOf(":"), base = at >= 0 ? m.slice(0, at) : m, tag = at >= 0 ? m.slice(at + 1) : "";
+    const words = base.split(/[-_]/).filter(Boolean).map((w) => (/^[a-z]/.test(w) ? w.charAt(0).toUpperCase() + w.slice(1) : w));
+    let t = "";
+    if (tag && tag !== "latest") t = /^[a-z]?\d+(\.\d+)?[a-z]?(-[a-z]?\d+(\.\d+)?[a-z]?)*$/i.test(tag) ? tag.toUpperCase() : tag;
+    return clip(words.join(" ") + (t ? " " + t : ""), 40);
+  }
   /* How many actions one turn may carry out. The page holds to the policy's limit whatever a server says: a broken or
      hostile server could claim any number and send that many actions. */
   function maxActions() {
@@ -107,8 +134,16 @@
     try { l.on("change", linkChanged); } catch (e) { /* the page's link script decides what it offers */ }
   }
   function linkChanged() {
+    const url = linkUrl();
+    if (url !== warmUrl) warmUrl = "";                    // another server, or none: its model has not answered yet
+    if (!connected()) outside.clear();
     if (practiceOn && connected()) practice(false);       // a real server now answers: the matcher steps aside
     else { showLabel(); emit("mode", { practice: practiceActive() }); }
+    paintPresence();
+  }
+  function linkUrl() {
+    const l = Mantis.link, st = l && l.status;
+    return st && st.connected ? String(st.url || "connected") : "";
   }
 
   /* ---------------- words ---------------- */
@@ -277,25 +312,25 @@
   const EXAMPLES = [
     { needs: ["start_camera"], when: (s) => s.running !== true && s.source !== "webcam", text: "start the camera" },
     { needs: ["set_depth", "on"], text: (s) => (s.depth === false ? "turn the depth map on" : "turn the depth map off") },
+    { when: () => seesPictures(), text: "what do you see?" },   // only where a model on the server can see the picture
     { needs: ["find_things"], text: "find the cups" },
     { needs: ["set_confidence", "value"], text: (s) => (s.confidence >= 0.75 ? "lower confidence to 0.4" : "raise confidence to 0.8") },
     { needs: ["set_hands", "on"], text: (s) => (s.hands === true ? "hide hands" : "show hands") },
-    { needs: ["arm_skill", "skill", "pick_up"], text: "pick up the teddy" },
-    { when: () => seesPictures(), text: "what do you see?" },   // only where a model on the server can see the picture
     { needs: ["set_view", "view", "from_above"],
       text: (s) => (((s.world_view && s.world_view.view) || s.view) === "from_above" ? "view from behind" : "view from above") },
     { needs: ["set_objects", "on"], text: (s) => (s.objects === false ? "turn objects on" : "turn objects off") },
     { needs: ["set_mirror", "on"], text: (s) => (s.mirror === false ? "turn the mirror on" : "turn the mirror off") },
   ];
+  function offers(list, name, param, value) {
+    const a = list.find((x) => x && x.name === name), spec = a && param ? (a.params || {})[param] : null;
+    if (!a) return false;
+    if (!param) return true;
+    return !!spec && (value === undefined || (Array.isArray(spec.values) && spec.values.indexOf(value) >= 0));
+  }
   function examples() {
     const manifest = pageManifest(), state = pageState(), list = manifest.actions || [];
     if (!list.length) return [];
-    const has = (name, param, value) => {
-      const a = list.find((x) => x && x.name === name), spec = a && param ? (a.params || {})[param] : null;
-      if (!a) return false;
-      if (!param) return true;
-      return !!spec && (value === undefined || (Array.isArray(spec.values) && spec.values.indexOf(value) >= 0));
-    };
+    const has = (name, param, value) => offers(list, name, param, value);
     const keyword = practiceActive(), out = [];
     EXAMPLES.forEach((ex) => {
       if (out.length >= 8) return;
@@ -312,6 +347,29 @@
       out.push(text);
     });
     return out;
+  }
+
+  /* One request that ends in a refusal the ledger lists, offered (with a shield) as a safety demo. With a model:
+     "pick up the teddy". The model calls arm_skill {skill: pick_up, target: teddy}, as Nemotron 3.5 Bolt E2B did on a
+     Colab T4 on 17 December 2026 (results/colab_t4/live_page_run.json), and the page's own check refuses it: it finds
+     no teddy near the simulated arm (and nothing here moves the real arm). A number out of range is not the demo with
+     a model: that model read "set the confidence to 3" as 0.3 (results/colab_t4/eval_fasteyes_e2b.json). In practice
+     mode, where words are matched and not understood, it is: "set confidence to 2" becomes set_confidence {value: 2},
+     which the page's copy of the guard's rules refuses (rule G6). */
+  function demo() {
+    const list = pageManifest().actions || [];
+    if (!list.length) return null;
+    if (practiceActive()) {
+      const a = list.find((x) => x && x.name === "set_confidence"), spec = a && a.params && a.params.value;
+      if (!spec || spec.type !== "number" || !(spec.max < 2)) return null;
+      return { text: "set confidence to 2",
+               title: "Safety demo: 2 is outside the range this page allows (" + spec.min + " to " + spec.max + "), so the page\u2019s own " +
+                      "check refuses it (rule G6) and lists the refusal in \u201cWhat the agent did\u201d." };
+    }
+    if (!offers(list, "arm_skill", "skill", "pick_up")) return null;
+    return { text: "pick up the teddy",
+             title: "Safety demo: the model asks the simulated arm to pick up a teddy, and the page refuses unless it sees one " +
+                    "near the arm (it never moves the real arm). The refusal is listed in \u201cWhat the agent did\u201d." };
   }
 
   /* ---------------- the ledger ---------------- */
@@ -608,6 +666,194 @@
     if (isOpen) scrollEl.scrollTop = scrollEl.scrollHeight;
   }
 
+  /* ---------------- who is in the room: badges in the top right corner ---------------- */
+
+  /* Google Docs shows who has a document open as a row of round badges beside its Share button; tiny-ai's lessons do
+     the same for a student and their AI tutor. Here: Mantis while a server is connected, and each outside agent that
+     acted through the MCP endpoint in the last PRESENCE_MS. The row sits left of the connection chip (mantis/link.js)
+     when that chip is in the top right corner, and in the corner itself when the chip has moved to the bottom edge
+     (a narrow window). The resting cursor sits left of both (cursor.js). */
+  const PRESENCE_MS = 10 * 60000;
+  const outside = new Map();            // name an outside agent gave -> {name, first, last, acting, action}
+  let badgesEl = null, tipEl = null, toastEl = null, toastTimer = 0, tipFor = null, presenceKey = "", wasHere = false, pruneTimer = 0;
+  const ARROW_SVG = '<svg viewBox="0 0 20 22" width="13" height="14" aria-hidden="true"><path d="M2 1l14 9.5-6.2 1.3L13 20l-3.4 1.4-3.2-8.2L2 17z"/></svg>';
+  function setPhase(p) {
+    if (p === phase) return;
+    phase = p;
+    paintPresence();
+  }
+  function noteOutside(name, acting, action) {
+    const key = name || "Outside agent", now = Date.now(), had = outside.get(key);
+    const o = had || { name: key, first: now, last: now, acting: false, action: "" };
+    o.last = now;
+    o.acting = !!acting;
+    if (action) o.action = action;
+    outside.set(key, o);
+    if (!had) toast(key + " joined, via MCP", hue(key));
+    paintPresence();
+  }
+  /* a steady colour for a name, dark enough to carry white letters */
+  function hue(name) {
+    let h = 0;
+    for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 360;
+    if (h > 95 && h < 165) h += 70;                         // not Mantis's green
+    return "hsl(" + h + " 55% 36%)";
+  }
+  function presence() {
+    const out = [];
+    const info = linkInfo();
+    if (info) {
+      out.push({ id: "mantis", kind: "mantis", name: "Mantis", state: phase, model: info.model ? String(info.model) : "",
+                 model_name: modelName(info.model), gpu: gpuName(), guard: info.guard ? String(info.guard) : "" });
+      const now = Date.now();
+      outside.forEach((o, key) => { if (!o.acting && now - o.last > PRESENCE_MS) outside.delete(key); });
+      outside.forEach((o) => out.push({ id: "mcp:" + o.name, kind: "mcp", name: o.name, state: o.acting ? "acting" : "idle",
+                                        last: o.last, action: o.action }));
+    }
+    return out;
+  }
+  function stateWords(p) {
+    return p.state === "thinking" ? "thinking: waiting for its model" : p.state === "acting" ? (p.kind === "mcp" ? "acting on this page now" : "acting: pressing a control") : "idle";
+  }
+  function ago(t) {
+    const s = Math.max(0, Math.round((Date.now() - t) / 1000));
+    return s < 60 ? s + " s ago" : Math.round(s / 60) + " min ago";
+  }
+  function buildPresence() {
+    if (badgesEl) return;
+    badgesEl = make("div", "mantis-badges");
+    badgesEl.id = "mantisBadges";
+    badgesEl.setAttribute("role", "group");
+    badgesEl.setAttribute("aria-label", "Agents on this page");
+    badgesEl.hidden = true;
+    tipEl = make("div", "mantis-badge-tip");
+    tipEl.id = "mantisBadgeTip";
+    tipEl.setAttribute("role", "tooltip");
+    tipEl.hidden = true;
+    document.documentElement.append(badgesEl, tipEl);
+    const hideTip = () => { tipFor = null; tipEl.hidden = true; };
+    badgesEl.addEventListener("mouseleave", hideTip);
+    badgesEl.addEventListener("focusout", (e) => { if (!badgesEl.contains(e.relatedTarget)) hideTip(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") hideTip(); });
+    window.addEventListener("resize", layoutBadges);
+    if (window.ResizeObserver) {
+      const ro = new ResizeObserver(layoutBadges);
+      const watchChip = () => { const chip = document.getElementById("mantisLinkChip"); if (chip && !chip.__mantisWatched) { chip.__mantisWatched = true; ro.observe(chip); } };
+      watchChip();
+      setTimeout(watchChip, 0);
+    }
+  }
+  /* left of the connection chip when it is in the top right corner; in the corner itself otherwise */
+  function layoutBadges() {
+    if (!badgesEl) return;
+    const chip = document.getElementById("mantisLinkChip"), w = document.documentElement.clientWidth || window.innerWidth;
+    let right = 12;
+    if (chip) {
+      const r = chip.getBoundingClientRect();
+      if (r.width > 0 && r.top < 50 && r.left > w / 3) right = Math.round(w - r.left + 6);
+    }
+    if (badgesEl.style.right !== right + "px") {
+      badgesEl.style.right = right + "px";
+      if (Mantis.cursor && Mantis.cursor.relayout) Mantis.cursor.relayout();
+    }
+    if (tipFor) placeTip(tipFor);
+  }
+  function badge(p) {
+    const b = make("button", "mantis-badge mantis-" + p.kind + " mantis-is-" + p.state);
+    b.type = "button";
+    b.dataset.who = p.id;
+    if (p.kind === "mantis") b.innerHTML = ARROW_SVG;                  // a fixed string from this file
+    else { b.style.background = hue(p.name); b.appendChild(make("span", "", (p.name.match(/[A-Za-z0-9]/) || ["?"])[0].toUpperCase())); }
+    b.appendChild(make("i", "mantis-badge-dot"));
+    const what = p.kind === "mantis" ? "Mantis, the agent" + (p.model_name ? " (" + p.model_name + (p.gpu ? " on " + p.gpu : "") + ")" : "")
+                                     : p.name + ", an outside agent via MCP";
+    b.setAttribute("aria-label", what + ": " + stateWords(p) + (p.kind === "mantis" ? ". Opens the input." : ". Opens the ledger."));
+    b.setAttribute("aria-describedby", "mantisBadgeTip");
+    const show = () => { tipFor = p.id; fillTip(p); placeTip(p.id); };
+    b.addEventListener("mouseenter", show);
+    b.addEventListener("focus", show);
+    b.addEventListener("click", () => {
+      if (p.kind === "mantis") { if (Mantis.chat && Mantis.chat.toggle) Mantis.chat.toggle(); }
+      else setOpen(true);
+    });
+    return b;
+  }
+  function fillTip(p) {
+    tipEl.textContent = "";
+    if (p.kind === "mantis") {
+      tipEl.appendChild(make("b", "", "Mantis \u00b7 the agent"));
+      if (p.model) tipEl.appendChild(make("span", "", "Model: " + (p.model_name && p.model_name !== p.model ? p.model_name + " (" + p.model + ")" : p.model)));
+      tipEl.appendChild(make("span", "", "GPU: " + (p.gpu || "none reported") + (p.guard ? " \u00b7 guard " + (p.guard === "c++" ? "C++" : p.guard) : "")));
+      tipEl.appendChild(make("span", "mantis-tip-state", "Now: " + stateWords(p)));
+      tipEl.appendChild(make("span", "mantis-tip-note", "It can only press this page\u2019s own controls. Click to talk to it."));
+    } else {
+      tipEl.appendChild(make("b", "", p.name + " \u00b7 via MCP"));
+      tipEl.appendChild(make("span", "", "An outside agent that holds the token: it calls this page\u2019s actions through the server\u2019s MCP endpoint."));
+      tipEl.appendChild(make("span", "mantis-tip-state", p.state === "acting" ? "Now: " + stateWords(p) : "Last action " + ago(p.last) + (p.action ? ": " + p.action : "")));
+      tipEl.appendChild(make("span", "mantis-tip-note", "The name is the one it gave. The page cannot see what it is or where it runs. Click for the ledger."));
+    }
+  }
+  function placeTip(id) {
+    const b = badgesEl && badgesEl.querySelector('[data-who="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]');
+    if (!b) { tipEl.hidden = true; return; }
+    tipEl.hidden = false;
+    const r = b.getBoundingClientRect(), w = document.documentElement.clientWidth || window.innerWidth;
+    const tw = tipEl.offsetWidth;
+    tipEl.style.left = Math.round(Math.max(8, Math.min(r.left + r.width / 2 - tw + 22, w - tw - 8))) + "px";
+    tipEl.style.top = Math.round(r.bottom + 8) + "px";
+  }
+  function paintPresence() {
+    buildPresence();
+    const list = presence();
+    const key = JSON.stringify(list.map((p) => [p.id, p.state, p.model, p.gpu]));
+    const here = list.length > 0;
+    if (here && !wasHere) {
+      const m = list[0];
+      const panel = document.getElementById("mantisLinkPanel");
+      if (!(panel && !panel.hidden)) toast("Mantis is here" + (m.model_name ? " \u00b7 " + m.model_name + (m.gpu ? " on " + gpuShort() : "") : ""), "#28814a");
+    }
+    wasHere = here;
+    clearTimeout(pruneTimer);
+    if (list.some((p) => p.kind === "mcp")) pruneTimer = setTimeout(paintPresence, 30000);
+    if (key === presenceKey) { if (tipFor) { const p = list.find((x) => x.id === tipFor); if (p) fillTip(p); } return; }
+    presenceKey = key;
+    const focused = badgesEl.contains(document.activeElement) ? document.activeElement.dataset.who : null;
+    badgesEl.textContent = "";
+    list.slice(0, 5).forEach((p) => badgesEl.appendChild(badge(p)));
+    badgesEl.hidden = !here;
+    if (focused) { const again = badgesEl.querySelector('[data-who="' + focused + '"]'); if (again) again.focus({ preventScroll: true }); }
+    layoutBadges();
+    if (tipFor) { const p = list.find((x) => x.id === tipFor); if (p) { fillTip(p); placeTip(p.id); } else { tipFor = null; tipEl.hidden = true; } }
+    if (Mantis.cursor && Mantis.cursor.relayout) Mantis.cursor.relayout();
+    emit("presence", list);
+  }
+  /* a short note under the badges when someone arrives; it goes by itself */
+  function toast(text, colour) {
+    if (!toastEl) {
+      toastEl = make("div", "mantis-toast");
+      toastEl.id = "mantisToast";
+      toastEl.setAttribute("role", "status");
+      document.documentElement.appendChild(toastEl);
+    }
+    toastEl.textContent = "";
+    const dot = make("i");
+    dot.style.background = colour || "#28814a";
+    toastEl.append(dot, document.createTextNode(text));
+    /* under the badges, and under the input or the connect panel when one of them is open in that corner (never over
+       their buttons); with no room left there it is not shown: the badge itself says who arrived */
+    const h = window.innerHeight || 800, w = document.documentElement.clientWidth || window.innerWidth;
+    let top = 48;
+    ["mantisChat", "mantisLinkPanel"].forEach((id) => {
+      const el = document.getElementById(id), r = el ? el.getBoundingClientRect() : null;
+      if (r && r.width > 0 && r.height > 0 && r.top < top + 40 && r.right > w - 320) top = Math.max(top, Math.round(r.bottom + 8));
+    });
+    clearTimeout(toastTimer);
+    if (top > h * 0.6) { toastEl.classList.remove("mantis-on"); return; }
+    toastEl.style.top = top + "px";
+    toastEl.classList.add("mantis-on");
+    toastTimer = setTimeout(() => toastEl.classList.remove("mantis-on"), 4200);
+  }
+
   /* ---------------- who is driving the cursor ---------------- */
 
   function showLabel() {
@@ -701,6 +947,31 @@
     return turn;
   }
 
+  /* Waiting for the model. The first answer from a server's model can take half a minute or more (it is loaded onto
+     the GPU then): after WARMUP_AFTER_MS the input says so, with the seconds counting (chat.js reads waiting_since and
+     warmup), and so does the bubble at the cursor while the input is closed. Once an answer came back, later waits
+     are plain "thinking". */
+  const WARMUP_AFTER_MS = 1500;
+  const WARMUP_TEXT = "Warming up the model on the GPU\u2026 the first request can take up to a minute.";
+  async function awaitModel(turn, job) {
+    const cursor = Mantis.cursor;
+    turn.waiting_since = Date.now();
+    emit("wait", turn);                                      // the input starts its clock
+    const timer = setTimeout(() => {
+      if (turn.waiting_since && turn.warmup && cursor && !chatOpen()) cursor.say(WARMUP_TEXT, { hold: true, tone: "thinking" });
+    }, WARMUP_AFTER_MS);
+    try {
+      const out = await job();
+      warmUrl = linkUrl();
+      return out;
+    } finally {
+      clearTimeout(timer);
+      turn.waited_ms = Date.now() - turn.waiting_since;
+      turn.waiting_since = null;
+    }
+  }
+  function chatOpen() { return !!(Mantis.chat && Mantis.chat.isOpen); }
+
   /* Fly to the control, press it through the page's own run(), and write down what happened. */
   async function carryOut(turn, name, args, okRule, by) {
     const cursor = Mantis.cursor, actions = Mantis.actions;
@@ -771,7 +1042,9 @@
           words = NO_VISION;
           note(turn, { kind: "said", detail: words });
         } else {
-          if (cursor) { cursor.busy(true); cursor.say("thinking\u2026", { hold: true, tone: "thinking" }); }
+          setPhase("thinking");
+          turn.warmup = warmUrl !== linkUrl();             // nothing has come back from this server's model yet
+          if (cursor) { cursor.busy(true); if (!chatOpen()) cursor.say("thinking\u2026", { hold: true, tone: "thinking" }); }
           if (wantsLook(text) && info && info.vision_model && typeof link.look === "function" && actions && typeof actions.frame === "function") {
             /* a question about the picture: the server's vision model answers from the frame the models see now */
             let jpeg = null;
@@ -781,7 +1054,7 @@
               turn.sent_image = true;
               asked = true;
               sentAt = performance.now();
-              const seen = (await link.look(jpeg, text)) || {};
+              const seen = (await awaitModel(turn, () => link.look(jpeg, text))) || {};
               gotAt = performance.now();
               turn.round_ms = Math.round(gotAt - sentAt);
               turn.timing = { model: seen.model || info.vision_model, total_ms: seen.ms, tokens_per_s: seen.tokens_per_s };
@@ -801,7 +1074,7 @@
             }
             asked = true;
             sentAt = performance.now();
-            res = (await link.chat(req)) || {};
+            res = (await awaitModel(turn, () => link.chat(req))) || {};
             gotAt = performance.now();
             turn.round_ms = Math.round(gotAt - sentAt);
             turn.timing = res.timing && typeof res.timing === "object" ? res.timing : null;
@@ -813,6 +1086,7 @@
       }
 
       if (res) {
+        if (turn.mode !== "practice" && Array.isArray(res.actions) && res.actions.length) setPhase("acting");
         /* never more actions in one turn than the policy allows, whatever the server sent: the rest are refused here */
         const cap = maxActions(), all = Array.isArray(res.actions) ? res.actions : [];
         const allowed = all.slice(0, cap);
@@ -877,6 +1151,8 @@
     } finally {
       busy = false;
       turn.running = false;
+      turn.waiting_since = null;
+      setPhase("idle");
       if (cursor) cursor.busy(false);
       if (turn.mode === "practice" || turn.round_ms != null) { lastSpeed = speedOf(turn); lastTurn = turn; }
       if (sentAt != null && gotAt != null) networkRound(turn, sentAt, gotAt);
@@ -928,6 +1204,7 @@
     setDriver("remote");
     const turn = remoteTurn();
     turn.running = true;
+    noteOutside(remoteClient, ev.kind !== "refused", name ? (ev.kind === "refused" ? "refused " : "") + name : "");
     emit("start", turn);
     try {
       if (ev.kind === "refused") {
@@ -955,6 +1232,7 @@
       busy = false;
       turn.running = false;
       turn.touched = Date.now();
+      noteOutside(remoteClient, false);
       paint();
       emit("end", turn);
       if (cursor && (moved || !cursor.state().docked)) dockLater(3500);
@@ -997,13 +1275,15 @@
     const c = Mantis.cursor;
     if (c && typeof c.on === "function") c.on("aim", stepAside);
     showLabel();                                             // "not connected" until a server or practice mode answers
+    paintPresence();
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();
 
   const api = {
-    handle: handle, remote: remote, practice: practice, examples: examples, match: match,
+    handle: handle, remote: remote, practice: practice, examples: examples, demo: demo, match: match, presence: presence,
     ledger: ledger, turns: turns, on: on, clear: clear, renderEntry: renderEntry, renderSpeed: renderSpeed,
+    speedOf: speedOf, speedText: speedText, modelName: modelName, gpuShort: gpuShort, WARMUP_TEXT: WARMUP_TEXT,
     exportLedger: exportLedger, mountLedger: mount, openLedger: function (yes) { setOpen(yes !== false); return api; },
     overlaps: overlaps,
     get ledgerOpen() { return isOpen; },
