@@ -113,19 +113,20 @@ server's 80 kinds or a common name for one; screen buttons never are. Body and h
 stop zone always stay in the tab.
 
 Latency: each frame is stamped when it is grabbed (packed at once with `toDataURL`; `toBlob` waits for spare time a
-busy tab does not have). The boxes in hand are used until they are `MAX_AGE_MS` (1000) old, faded after `FADE_MS` (500),
-and moved on between answers by their speed between the last two answers (a box that moved more than a twentieth of
-its size; at most one box size and 1000 ms ahead). Three frames are in flight, a third of the round trip apart (at
-most 15 a second, at least 2, no faster than the tab's own frames). The server keeps up while its answers are in
-time: under 1000 ms old as the tab reads them, or else by the network's own time for them (resource timing) plus the
-packing, so a tab that reads answers late is not mistaken for a slow server. While it keeps up the object model rests,
-and a frame whose boxes are all too old shows none. States: `serving`, `waiting` (just on), `late` (answers take over 1000 ms), `lost` (none, or
-errors), `loading` (the server's detector), `idle` (nothing analysed), `unsuited`, `off`. After 1.5 s of `late` or
-`lost` the tab's own model takes over by itself and the tag on the video says why; one frame every 2.5 s keeps asking,
-and the first answer in time brings the server's boxes back. The comparison overlay and cloud mode are never on
-together; disconnecting, or a link to another server, turns cloud mode off. The page's timing window restarts when the
-boxes change hands; cloud.js keeps its own 30-frame averages of the tab's frame time with each source, which the tiles
-under section 1's timings show. The plan for the next parts is in `docs/CLOUD_MODE.md`.
+busy tab does not have). The boxes in hand are used until they are `MAX_AGE_MS` (1000) old, faded after `FADE_MS`
+(500), and moved on between answers by their speed between the last two answers (a box that moved more than a
+twentieth of its size; at most one box size and 1000 ms ahead). Three frames are in flight, a third of the round trip
+apart (at most 15 a second, at least 2, no faster than the tab's own frames). The server keeps up while its answers
+are in time: under 1000 ms old as the tab reads them, or else by the network's own time for them (resource timing)
+plus the packing, so a tab that reads answers late is not mistaken for a slow server. While it keeps up the object
+model rests, and a frame whose boxes are all too old shows none. States: `serving`, `waiting` (just on), `late`
+(answers take over 1000 ms), `lost` (none, or errors), `loading` (the server's detector), `idle` (nothing analysed),
+`unsuited`, `off`. After 1.5 s of `late` or `lost` the tab's own model takes over by itself and the tag on the video
+says why; one frame every 2.5 s keeps asking, and the first answer in time brings the server's boxes back. The
+comparison overlay and cloud mode are never on together; disconnecting, or a link to another server, turns cloud mode
+off. The page's timing window restarts when the boxes change hands; cloud.js keeps its own 30-frame averages of the
+tab's frame time with each source, which the tiles under section 1's timings show. The plan for the next parts is in
+`docs/CLOUD_MODE.md`.
 
 ### mantis/cursor.js, mantis/chat.js, mantis/agent.js
 

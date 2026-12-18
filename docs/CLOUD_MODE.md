@@ -22,13 +22,13 @@ frame. Through the Colab tunnel the round trip alone is about 170 ms from a US c
 | Text reading (OCR) | already read in the background every 350 ms and cached | yes, by seconds | tab |
 | "What do you see?" (vision model) | one answer a question | yes | server (already) |
 
-What it measured in the headless test browser (`tests/e2e/a_page.js`: no WebGPU, so every model runs on the CPU; the
-stand-in server on the same machine): the tab took 708 ms a frame with its own object model (the model alone 472 ms)
-and 238 ms with the server's boxes. The network's part of each answer was 48 ms, but that browser read each answer
-about 750 ms after it arrived, because its other models (pose, hands) hold its one thread. So the boxes were about
-810 ms old when used, 2.2 answers a second were taken, and a third to two fifths of the frames had none young enough.
-On a laptop with WebGPU the models wait on the GPU and the thread is free. That case, and the saving on a real slow
-laptop, are still to be measured (step 1 below).
+What it measured in the headless test browser (`tests/e2e/a_page.js`, two runs: no WebGPU, so every model runs on the
+CPU; the stand-in server on the same machine): the tab took 618 to 708 ms a frame with its own object model (the model
+alone 423 to 472 ms) and 203 to 238 ms with the server's boxes. The network's part of each answer was 46 to 48 ms,
+but that browser read each answer about 750 ms after it arrived, because its other models (pose, hands) hold its one
+thread. So the boxes were 750 to 810 ms old when used, 2.2 to 2.9 answers a second were taken, and a third to two
+fifths of the frames had none young enough. On a laptop with WebGPU the models wait on the GPU and the thread is
+free. That case, and the saving on a real slow laptop, are still to be measured (step 1 below).
 
 ## Next steps, in order
 
