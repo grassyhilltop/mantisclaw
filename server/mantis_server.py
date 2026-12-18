@@ -780,4 +780,13 @@ if __name__ == "__main__":
         print(f"\nOpen the page, connected to this server (the link holds the token: keep it to yourself):\n\n"
               f"  {A.page_url}#u=http://{host}:{port}&k={TOKEN}\n\n"
               f"Or, on the page's \"This computer\" tab, paste the token: {TOKEN}\n", flush=True)
-    srv.serve_forever()
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:                            # Ctrl+C: stop, and free the memory the model holds in Ollama
+        print("\nstopped", flush=True)                  # (the server asks Ollama to keep it loaded while it runs)
+        for tag in sorted({A.model, A.vision_model} - {"", "none"}) if not FAKE_LLM else []:
+            try:
+                ollama("/api/generate", {"model": tag, "keep_alive": 0}, timeout=10)
+                print(f"Ollama has unloaded {tag}: its memory is free", flush=True)
+            except Exception:
+                pass

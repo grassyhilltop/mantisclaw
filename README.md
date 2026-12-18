@@ -515,7 +515,8 @@ python3 server/mantis_server.py --token-file mantis_token       # add --detector
 ```
 
 The first start makes the token (in `mantis_token`, readable only by you). The server then prints a link to the page
-that connects with it; or choose "This computer" on the page and paste the token.
+that connects with it; or choose "This computer" on the page and paste the token. Ctrl+C stops the server and has
+Ollama unload the model, so its memory is free again.
 
 **A NemoClaw sandbox in front.** On a machine with Docker, with the server's address and token:
 
