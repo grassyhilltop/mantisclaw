@@ -454,9 +454,11 @@
     if (!built) return;
     let d = null;
     try { d = Mantis.remote && Mantis.remote.stats ? Mantis.remote.stats() : null; } catch (e) { d = null; }
+    let cl = null;   // cloud mode (mantis/cloud.js) also sends frames
+    try { cl = Mantis.cloud && Mantis.cloud.stats ? Mantis.cloud.stats() : null; } catch (e) { cl = null; }
     const i = st.info || {}, model = i.model ? String(i.model).slice(0, 40) : 'model not reported';
     chip.dataset.state = st.connected ? 'on' : busy ? 'busy' : pending ? 'ask' : gone ? 'lost' : 'off';
-    chipText.textContent = st.connected ? `Agent: connected · ${gpuName(i.gpu) || 'no GPU'} · ${model}${d && d.on ? ' · sending frames' : ''}`
+    chipText.textContent = st.connected ? `Agent: connected · ${gpuName(i.gpu) || 'no GPU'} · ${model}${(d && d.on) || (cl && cl.on) ? ' · sending frames' : ''}`
       : busy ? (waitMsg ? 'Agent: waiting for the server…' : 'Agent: connecting…') : pending ? 'Agent: connect?' : gone ? 'Agent: server not answering' : 'Agent: not connected';
     chip.title = st.connected ? `Connected to ${st.url} (${st.mode === 'local' ? 'this computer' : 'a server you started'}). Click for details.` : 'Connect the agent to a server';
   }
