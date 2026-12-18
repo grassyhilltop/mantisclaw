@@ -536,6 +536,9 @@ async function main() {
     await page.evaluate(() => Mantis.link.open());
     await sleep(400);
     bx = await page.evaluate(BOXES);
+    // the connected panel also holds cloud mode's switch, so on a phone it scrolls: bring Disconnect into view, as a person would
+    await page.evaluate(() => document.getElementById("mantisLinkDisconnect").scrollIntoView({ block: "nearest" }));
+    await sleep(200);
     st = await page.evaluate(() => { const d = document.getElementById("mantisLinkDisconnect").getBoundingClientRect(), t = document.elementFromPoint(d.left + d.width / 2, d.top + d.height / 2);
                                      return { x: d.left + d.width / 2, y: d.top + d.height / 2, top: t ? t.id : null }; });
     await page.touchscreen.tap(st.x, st.y);

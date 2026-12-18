@@ -717,9 +717,12 @@ async function main() {
   s = await ev(c => { const f = frames.filter(x => x.doneAt > c.done); return { runs: window.__detRuns - c.runs, frames: f.length, cloud: f.filter(x => x.cloud).length, detInf: f.map(x => Math.round(x.detInf)) }; }, c0);
   check('cloud: this tab\'s object model does not run while the server\'s boxes stand in (' + s.frames + ' frames in 5 s, ' + s.runs + ' detector runs)', s.frames >= 2 && s.cloud === s.frames && s.runs === 0 && s.detInf.every(v => v === 0), s);
   // the page's object list is the server's box (the stand-in: one person at 0.3-0.7 across, 0.2-0.8 down)
-  const inList = await until(() => lastFrame.T.cloud === 1 && lastFrame.dets.length === 1 && $('kvDets').textContent === '1 (person)', null, 30000);
-  s = await ev(() => { const d = lastFrame.dets[0], W = lastFrame.W, H = lastFrame.H, st = Mantis.actions.state();
-    return d ? { name: names[d.c], cloud: !!d.cloud, box: [d.x1 / W, d.y1 / H, d.x2 / W, d.y2 / H].map(v => +v.toFixed(3)), seen: st.seen, from: st.objects_from, kv: $('kvDets').textContent } : null; });
+  // the frame's data is taken in the same moment the condition holds: the next frame may carry no box yet
+  const inList = await until(() => { if (!(lastFrame.T.cloud === 1 && lastFrame.dets.length === 1 && $('kvDets').textContent === '1 (person)')) return false;
+    const d = lastFrame.dets[0], W = lastFrame.W, H = lastFrame.H, st = Mantis.actions.state();
+    window.__cloudSnap = { name: names[d.c], cloud: !!d.cloud, box: [d.x1 / W, d.y1 / H, d.x2 / W, d.y2 / H].map(v => +v.toFixed(3)), seen: st.seen, from: st.objects_from, kv: $('kvDets').textContent };
+    return true; }, null, 30000);
+  s = await ev(() => window.__cloudSnap || null);
   check('cloud: the page\'s own object list is the server\'s box: one person, where the server put it, on the Detections line', inList && !!s && s.name === 'person' && s.cloud &&
     near(s.box[0], 0.3, 0.005) && near(s.box[1], 0.2, 0.005) && near(s.box[2], 0.7, 0.005) && near(s.box[3], 0.8, 0.005) && s.kv === '1 (person)', s);
   const stateSays = await until(() => { const st = Mantis.actions.state(); return st.seen.person === 1 && /^gpu server, \d+ ms old$/.test(st.objects_from); }, null, 20000);
