@@ -1,0 +1,4 @@
+  Sandbox 'mantis' does not exist.
+
+  Registered sandboxes: bolt-claw
+  Run 'nemoclaw list' to see all sandboxes.

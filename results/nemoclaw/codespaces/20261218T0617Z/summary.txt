@@ -1,0 +1,12 @@
+== this machine has what OpenShell needs (Landlock ABI 4, Docker present)
+== NemoClaw and the bolt-claw sandbox are already here
+== policy probe from inside the sandbox (25 checks)
+**25 passed, 0 failed.**
+== waiting for the server to offer bolt-e4b-fast (the notebook's step 5 makes it)
+== putting the Restricted sandbox 'mantis' in front of the server, with arm_skill denied
+sandbox_up_seconds 0
+== checks from inside the sandbox
+== asking the sandboxed agent for an allowed action and a denied one
+agent_seconds 1
+OpenShell DENIED events: 0
+== done
