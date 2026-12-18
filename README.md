@@ -530,7 +530,11 @@ nemoclaw mantis agent --agent main --session-id "demo-$(date +%s)" -m "Using the
 at the top, then run the two commands above in its terminal. Useful too:
 
 ```bash
-gh codespace ssh            # from your own computer: a terminal in the Codespace, lighter than the browser editor
+gh codespace list                                   # from your own computer: your Codespaces, their names and states
+gh codespace ssh -c <name>                          # a terminal in it (starts it if stopped); lighter than the browser editor
+gh codespace stop -c <name>                         # stop it (saves your hours); it also stops after its idle timeout
+gh codespace rebuild -c <name>                      # apply a changed .devcontainer (an older Codespace needs this once for SSH)
+gh codespace create -R grassyhilltop/mantisclaw -b main -m standardLinux32gb   # a new 4-core one (premiumLinux: 8-core)
 claude remote-control       # in the Codespace: let the Claude app drive its terminal (Claude Code is preinstalled)
 tools/codespace_test.sh [https://<address>]   # the 25 policy checks, and with an address the whole MantisClaw sandbox test
 ```

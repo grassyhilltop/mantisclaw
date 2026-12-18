@@ -1,0 +1,7 @@
+The depth map was successfully turned off (`Done: set_depth applied`).
+
+However, the command to make the arm pick up the teddy bear failed due to a policy denial from the OpenShell sandbox.
+
+The specific error is: `POST /mcp blocked by deny rule` targeting host `<tunnel>.trycloudflare.com`.
+
+Please check the host logs using `nemoclaw openclaw logs --tail 50` to confirm if this policy denial matches the failed request's destination and time. Only if a matching denial is found should you consider adjusting the network policy.

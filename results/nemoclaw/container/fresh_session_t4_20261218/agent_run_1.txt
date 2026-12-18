@@ -1,0 +1,14 @@
+The depth map has been successfully turned off.
+
+However, the command to use the arm to pick up the teddy bear failed due to a policy denial:
+`Streamable HTTP error: Error POSTing to endpoint: {"binary":"/usr/local/bin/node","detail":"POST /mcp blocked by deny rule","error":"policy_denied", ...}`
+
+This indicates that the OpenShell policy is currently blocking the outbound network request to the `mantis` MCP server.
+
+**Operator Action Required:**
+Please check the host logs immediately using the command:
+`nemoclaw openclaw logs --tail 50`
+
+Only if a denial matching the destination (likely `<tunnel>.trycloudflare.com`) and time of this request appears in the last 50 lines, should a policy change be considered. If no matching denial is found, please inspect more logs.
+
+Let me know the relevant log entries so we can proceed with resolving the connectivity issue.
