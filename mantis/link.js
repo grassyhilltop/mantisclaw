@@ -25,9 +25,10 @@
    Mantis.actions.run, and answers (POST /mantis/result). Mantis.link.status.info.page_channel says whether it runs.
    The page's own checks apply to every such action, exactly as to one from the chat.
 
-   An idle tab must not hold a GPU. A Colab notebook releases its GPU after a while without use, and the server counts
-   only real use (a chat turn, a question about the picture, a detection frame, an MCP tool call), so the channel's
-   own requests keep nothing alive. Even so the channel rests after 10 minutes in which nobody used the page (no chat,
+   An idle tab must not hold a GPU for long. A Colab notebook releases its GPU after a while without use, and the server
+   counts only real use (a chat turn, a question about the picture, a detection frame, an MCP tool call), so the
+   channel's own requests keep nothing alive. (The notebook's server also counts the 30 s check below, so the VM stays
+   while a connected page is in front, and its IDLE_MIN of 4 hours starts when it is not.) Even so the channel rests after 10 minutes in which nobody used the page (no chat,
    no action, no click or key here, nothing asked from outside) and starts again at the next use; and the check that
    the server is still there (/health, every 30 s, only while this tab is in front) carries no token. */
 (function () {
@@ -147,14 +148,14 @@
     } finally { busy = false; waitMsg = ''; emit(); }
   }
   /* Disconnect says so, and stays on the tab the person came from. A Colab notebook does not hear of it: its GPU runs on
-     until it is stopped there or releases itself (the notebook's IDLE_MIN, 30 minutes without use by default). */
+     until it is stopped there or releases itself (the notebook's IDLE_MIN: 4 hours after the last use, by default). */
   function disconnect() {
     const was = st.connected ? { url: st.url, mode: st.mode } : null;
     gen++;                                              // also stops waiting for an address that does not answer yet
     chanStop();
     token = ''; lastError = ''; pending = null; gone = false; misses = 0;
     notice = !was ? '' : `Disconnected from ${was.url}.` + (was.mode === 'colab'
-      ? ' If it is your Colab notebook, it keeps its GPU until you stop it there (Runtime > Disconnect and delete runtime) or it has gone 30 minutes without use.' : '');
+      ? ' If it is your Colab notebook, it keeps its GPU until you stop it there (Runtime > Disconnect and delete runtime) or it has gone 4 hours without use (it releases itself then).' : '');
     if (was) tab = was.mode === 'local' ? 'local' : 'colab';
     try { sessionStorage.removeItem(STORE); } catch (e) { /* storage blocked */ }
     st = { mode: 'none', url: '', connected: false, info: null };

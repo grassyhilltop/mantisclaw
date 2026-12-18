@@ -58,6 +58,8 @@ ap.add_argument("--engine", default="", help="a TensorRT engine built earlier fo
 ap.add_argument("--tensorrt-pip", default="", help="pip requirement to install when TensorRT is missing, e.g. tensorrt-cu13==11.5.0.63")
 ap.add_argument("--policy", default=os.path.join(ROOT, "policy", "mantis_policy.json"))
 ap.add_argument("--origins", default="", help="extra allowed page origins, comma separated")
+ap.add_argument("--page-keeps-alive", action="store_true", help="for the idle release: a connected page's check that the "
+                "server is there (every 30 s while its tab is in front) counts as use (the notebook turns this on)")
 A = ap.parse_args()
 
 TOKEN = open(A.token_file).read().strip()
@@ -548,6 +550,8 @@ class H(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
             self.send_header("Access-Control-Max-Age", "600")
+            if self.headers.get("Access-Control-Request-Private-Network") == "true":
+                self.send_header("Access-Control-Allow-Private-Network", "true")   # a public page reaching 127.0.0.1
 
     def send_json(self, code, obj):
         body = json.dumps(obj).encode()
@@ -578,6 +582,9 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?")[0]
         if path == "/health":
+            o = self.headers.get("Origin", "")
+            if A.page_keeps_alive and (o in ORIGINS or LOCAL_ORIGIN.match(o)):
+                STATS["page_alive"] = time.time()        # a page in front, connected: keeps the VM (see last_use())
             return self.send_json(200, {"ok": True, "name": "mantisclaw"})
         if not self.authed():
             return self.send_json(401, {"error": "missing or wrong token"})
@@ -736,17 +743,22 @@ class H(BaseHTTPRequestHandler):
         return self.send_json(404, {"error": "not found"})
 
 
+def last_use():
+    """When this server was last used, for the idle release (see touch() below)."""
+    return max(STATS["last_request"], STATS.get("page_alive", 0)) if A.page_keeps_alive else STATS["last_request"]
+
+
 if __name__ == "__main__":
     host, port = A.listen.rsplit(":", 1)
     stamp = os.path.join(os.path.dirname(os.path.abspath(A.token_file)), "mantis_last_request")
 
     def touch():  # lets a notebook or job release the VM when nobody has used it for a while. Use is a command, a
-        # question, a detection frame, an MCP tool call or a model request; an open page's channel, /mantis/info and
-        # /health are not, so a forgotten tab does not hold the GPU.
+        # question, a detection frame, an MCP tool call or a model request; an open page's channel and /mantis/info are
+        # not, and /health only from a page with --page-keeps-alive (by default a forgotten tab does not hold the GPU).
         while True:
             try:
                 with open(stamp, "w") as f:
-                    f.write(str(int(STATS["last_request"])))
+                    f.write(str(int(last_use())))
             except OSError:
                 pass
             time.sleep(20)

@@ -190,6 +190,39 @@ def test_the_events_wait_does_not_count_as_use(M):
     assert M.STATS["last_request"] == 0
 
 
+def health_from(origin):
+    c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=10)
+    c.request("GET", "/health", headers={"Origin": origin} if origin else {})
+    r = c.getresponse(); r.read(); c.close()
+    assert r.status == 200
+
+
+def test_a_page_in_front_keeps_the_vm_only_with_page_keeps_alive(M):
+    M.STATS["last_request"] = 0
+    M.STATS.pop("page_alive", None)
+    health_from("https://grassyhilltop.github.io")      # the page's 30 s check, while its tab is in front
+    assert M.last_use() == 0                            # the default: a forgotten tab does not hold the GPU
+    M.A.page_keeps_alive = True                         # what the notebook asks for
+    try:
+        health_from("")                                 # the notebook's own tunnel check (curl, no page): not use
+        health_from("https://example.com")              # a page this server does not serve: not use
+        assert M.last_use() == 0
+        health_from("https://grassyhilltop.github.io")
+        assert M.last_use() >= time.time() - 30
+    finally:
+        M.A.page_keeps_alive = False
+        M.STATS.pop("page_alive", None)
+
+
+def test_a_public_page_may_reach_a_server_on_this_computer(M):
+    c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=10)
+    c.request("OPTIONS", "/mantis/info", headers={"Origin": "https://grassyhilltop.github.io", "Access-Control-Request-Method": "GET",
+                                                  "Access-Control-Request-Private-Network": "true"})
+    r = c.getresponse(); r.read(); c.close()
+    assert r.status == 204 and r.getheader("Access-Control-Allow-Private-Network") == "true"
+    assert r.getheader("Access-Control-Allow-Origin") == "https://grassyhilltop.github.io"
+
+
 def test_the_events_answer_says_how_long_it_waited(M):
     page_up()
     seen = last_id()

@@ -13,8 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 ap = argparse.ArgumentParser()
 ap.add_argument("--model", default="nemotron-3.5-bolt:e2b")
 ap.add_argument("--vision-model", default="nemotron-3.5-bolt:e4b")
-ap.add_argument("--idle-min", type=int, default=30)
-ap.add_argument("--cap-min", type=int, default=180)
+ap.add_argument("--idle-min", type=int, default=240)
+ap.add_argument("--cap-min", type=int, default=720)
 ap.add_argument("--ref", default="main")
 ap.add_argument("--no-artifacts", action="store_true")
 ap.add_argument("--page", choices=["mantisclaw", "fast-eyes"], default="mantisclaw", help="which page step 4's link opens")
@@ -74,7 +74,7 @@ cannot run NVIDIA OpenShell (it blocks the Linux features OpenShell needs). The 
 NemoClaw sandbox in front of this server from a machine that runs Docker.
 
 **Secrets:** none needed. **Cost:** a T4 uses about 1.3 compute units (roughly $0.13) an hour; the notebook releases the
-VM after 30 minutes without use and at a hard cap.
+VM 4 hours after the last use (a connected page open in front counts) and at a hard cap of 12 hours.
 """),
     md("## 1. Settings, the time limit, the GPU"),
     code(f'''
@@ -87,8 +87,8 @@ DRAFT = "auto"                       # NVIDIA's DFlash drafter for Bolt E4B. aut
 DETECTOR = "yolo26n.pt"              # the detector for step 5 ("none" to skip it)
 PREBUILT = {not A.no_artifacts}                      # use the ready-made CUDA kernel cache and TensorRT engine when this VM matches
 CAP_MIN = {A.cap_min}                        # the VM releases itself this many minutes from now, whatever happens
-IDLE_MIN = {A.idle_min}                        # ... or after this many minutes without a command, a detection frame or an MCP call
-                                     # (an open page alone does not count)
+IDLE_MIN = {A.idle_min}                        # ... or after this many minutes without a command, a detection frame, an MCP call
+                                     # or a connected page open in front (the VM stays while it is)
 CTX = 8192                           # context window: the agent's prompts are small, and a small window is faster to set up
 LATEST = False                       # True: take whatever is current instead of the tested versions, as before
 REF = "{A.ref}"
@@ -267,7 +267,7 @@ def start_server(detector, vision="", engine="", tensorrt_pip=""):
     sh("pkill -f mantis_server.py"); time.sleep(1)
     extra = (["--vision-model", vision] if vision else []) + (["--engine", engine] if engine else []) + (["--tensorrt-pip", tensorrt_pip] if tensorrt_pip else [])
     subprocess.Popen(["python3", "server/mantis_server.py", "--token-file", tok_path, "--listen", "127.0.0.1:8765", "--model", MODEL,
-                      "--num-ctx", str(CTX), "--draft", str(DRAFT), "--detector", detector] + extra,
+                      "--num-ctx", str(CTX), "--draft", str(DRAFT), "--detector", detector, "--page-keeps-alive"] + extra,
                      cwd="/content/mantisclaw", start_new_session=True,
                      stdin=subprocess.DEVNULL, stdout=open("/content/mantis_server.log", "ab"), stderr=subprocess.STDOUT)
     for _ in range(40):
@@ -411,7 +411,8 @@ print("PASS" if s.get("passed", 0) >= 28 else f"FAIL: {s['passed']} of {s['total
 '''),
     md("""
 Leave the next cell running while you use the page. It prints a line every five minutes and **releases the VM** after
-`IDLE_MIN` minutes without a command, a question, a detection frame or an MCP call (a page left open does not count). Interrupt it to keep the VM without the idle release (the time
+`IDLE_MIN` minutes without a command, a question, a detection frame, an MCP call or a connected page open in front
+(its tab showing: the VM stays while it is). Interrupt it to keep the VM without the idle release (the time
 limit from step 1 still applies). It also watches the tunnel: if its address stops answering for a few minutes while
 nobody is using the page, it starts a new tunnel and prints a **NEW LINK** here (same server, same token). If the page
 cannot connect, look here for the newest link before running anything again.
