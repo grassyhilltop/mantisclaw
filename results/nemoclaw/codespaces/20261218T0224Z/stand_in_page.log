@@ -1,0 +1,4 @@
+page online with 18 actions
+DID      set_depth {"on": true}
+REFUSED  open_url {"url": "https://example.com"} G2 actions named like 'url' are never allowed
+DID      set_depth {"on": true}
