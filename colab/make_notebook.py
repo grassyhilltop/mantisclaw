@@ -293,6 +293,7 @@ assert (a, b) == (401, 200), "FAIL: the server must refuse a request without the
 done("start the server", t)
 print("PASS")
 print(f"\nYour link to the MantisClaw page (it holds the token: treat it like a password):\n\n  https://grassyhilltop.github.io/mantisclaw/#u={URL}&k={TOKEN}\n")
+print(f"The same agent on the Fast Eyes page:\n\n  https://grassyhilltop.github.io/fast-eyes/#u={URL}&k={TOKEN}\n")
 print(f"Or paste on the page:  address {URL}   token {TOKEN}\n")
 # Cloudflare has to publish a new tunnel address before anyone can reach it: usually seconds, but on 17 Dec 2026 it
 # took about four minutes. The tunnel was started at the first cell; wait here until it answers, then say READY.
