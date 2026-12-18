@@ -227,10 +227,10 @@ async function main() {
   check('card: "Use this computer" opens the connect panel on that tab', s.open && s.local && s.url === 'http://127.0.0.1:8765', [s.open, s.local, s.url]);
   check('panel: two ways to a server, "A Colab GPU" first, then "This computer"; then "A sandboxed agent"', s.tabs.join('|') === 'A Colab GPU|This computer|A sandboxed agent', s.tabs);
   check('panel: this computer, the exact commands', s.codes.some(c => c === 'ollama pull nemotron-3.5-bolt:e2b') && s.codes.some(c => /git clone https:\/\/github\.com\/grassyhilltop\/mantisclaw\ncd mantisclaw/.test(c)) &&
-    s.codes.some(c => /secrets\.token_urlsafe\(24\)/.test(c) && /python3 server\/mantis_server\.py --token-file mantis_token/.test(c)), s.codes);
-  check('panel: this computer, what a newcomer needs beside the commands (a terminal, about 4 GB, how to show the token, Windows) and the token written by Python itself (no shell redirect, which PowerShell would write as UTF-16)',
-    /in a terminal/.test(s.text) && /about 4 GB/.test(s.text) && s.codes.includes('cat mantis_token') && /Windows/.test(s.text) &&
-    s.codes.some(c => /open\('mantis_token', 'w'\)\.write\(secrets\.token_urlsafe\(24\)\)/.test(c) && !/>\s*mantis_token/.test(c)) &&
+    s.codes.some(c => c === 'python3 server/mantis_server.py --token-file mantis_token'), s.codes);
+  check('panel: this computer, what a newcomer needs beside the commands (a terminal, about 4 GB, the link the server prints, how to show the token, Windows); the server makes the token itself (no shell redirect, which PowerShell would write as UTF-16)',
+    /in a terminal/.test(s.text) && /about 4 GB/.test(s.text) && /Click the link the server prints/.test(s.text) && /makes a token/.test(s.text) &&
+    s.codes.includes('cat mantis_token') && /Windows/.test(s.text) && !s.codes.some(c => />\s*mantis_token/.test(c)) &&
     (await ev(() => { const a = [...document.querySelectorAll('#mantisLinkPanel a')].find(x => x.textContent === 'ollama.com'); return !!a && a.href === 'https://ollama.com/' && a.target === '_blank' && /noopener/.test(a.rel); })), s.text.slice(0, 400));
   if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.locator('#mantisLinkPanel').screenshot({ path: path.join(SHOTS, 'a-connect-panel.png'), type: 'png' }); }
   const [notebook] = await Promise.all([page.waitForEvent('popup', { timeout: 20000 }).catch(() => null), page.click('#mantisLinkTabColab')]);
@@ -251,7 +251,7 @@ async function main() {
              token: !!t && t.disabled, colab: !!document.getElementById('mantisLinkSbColab') }; });
   check('panel, not connected: "A sandboxed agent" says a GPU server must be connected first (with a way to start one), opens a GitHub Codespace in a new tab, and shows the commands with <address> to fill in',
     /A GPU server must be connected first/.test(s.text) && s.colab && s.href === 'https://codespaces.new/grassyhilltop/mantisclaw?quickstart=1' && s.target === '_blank' && /noopener/.test(s.rel) &&
-    s.codes.includes('tools/sandbox_up.sh <address>') && s.codes.some(c => /^nemoclaw mantis agent --agent main -m /.test(c)) && s.token === true, s);
+    s.codes.includes('tools/sandbox_up.sh <address>') && s.codes.some(c => /^nemoclaw mantis agent --agent main --session-id "demo-\$\(date \+%s\)" -m /.test(c)) && s.token === true, s);
   await page.click('#mantisLinkSbColab');
   s = await ev(() => (document.getElementById('mantisLinkTabColab') || {}).getAttribute && document.getElementById('mantisLinkTabColab').getAttribute('aria-selected'));
   check('panel: its "Start a Colab GPU" button goes to the Colab tab (and opens nothing)', s === 'true' && popups.length === 1, [s, popups.length]);

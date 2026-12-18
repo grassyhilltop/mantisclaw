@@ -31,6 +31,7 @@ import hmac
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import threading
@@ -45,7 +46,8 @@ from guard import Guard  # noqa: E402
 VERSION = "0.1.0"
 ap = argparse.ArgumentParser()
 ap.add_argument("--listen", default="127.0.0.1:8765")
-ap.add_argument("--token-file", required=True, help="file holding the bearer token (24+ characters, mode 600)")
+ap.add_argument("--token-file", required=True, help="file holding the bearer token (24+ characters, mode 600); "
+                "made with a new token the first time, when the file is not there")
 ap.add_argument("--ollama", default="http://127.0.0.1:11434")
 ap.add_argument("--model", default="nemotron-3.5-bolt:e2b", help="Ollama tag for /mantis/chat")
 ap.add_argument("--vision-model", default="", help="Ollama tag for /mantis/look (default: --model if it accepts images)")
@@ -58,10 +60,17 @@ ap.add_argument("--engine", default="", help="a TensorRT engine built earlier fo
 ap.add_argument("--tensorrt-pip", default="", help="pip requirement to install when TensorRT is missing, e.g. tensorrt-cu13==11.5.0.63")
 ap.add_argument("--policy", default=os.path.join(ROOT, "policy", "mantis_policy.json"))
 ap.add_argument("--origins", default="", help="extra allowed page origins, comma separated")
+ap.add_argument("--page-url", default="https://grassyhilltop.github.io/fast-eyes/",
+                help="the page whose link the server prints when started in a terminal")
 ap.add_argument("--page-keeps-alive", action="store_true", help="for the idle release: a connected page's check that the "
                 "server is there (every 30 s while its tab is in front) counts as use (the notebook turns this on)")
 A = ap.parse_args()
 
+if not os.path.exists(A.token_file):              # the first start: a new token, readable only by this user
+    fd = os.open(A.token_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    os.write(fd, secrets.token_urlsafe(24).encode())
+    os.close(fd)
+    print(f"made a new token in {A.token_file}", flush=True)
 TOKEN = open(A.token_file).read().strip()
 if len(TOKEN) < 24:
     sys.exit("token too short (need 24+ characters)")
@@ -766,4 +775,9 @@ if __name__ == "__main__":
     threading.Thread(target=touch, daemon=True).start()
     log(f"mantisclaw server {VERSION} on {A.listen}; model {'fake' if FAKE_LLM else A.model}; guard {GUARD.backend}; "
         f"origins {sorted(ORIGINS)}")
-    ThreadingHTTPServer((host, int(port)), H).serve_forever()
+    srv = ThreadingHTTPServer((host, int(port)), H)     # listening from here on: the link below works at once
+    if sys.stdout.isatty() and host in ("127.0.0.1", "localhost"):   # a person at a terminal (never into a log file)
+        print(f"\nOpen the page, connected to this server (the link holds the token: keep it to yourself):\n\n"
+              f"  {A.page_url}#u=http://{host}:{port}&k={TOKEN}\n\n"
+              f"Or, on the page's \"This computer\" tab, paste the token: {TOKEN}\n", flush=True)
+    srv.serve_forever()

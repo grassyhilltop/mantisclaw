@@ -8,6 +8,7 @@ import importlib.util
 import json
 import os
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -298,3 +299,23 @@ def test_claims_without_a_call_are_recognised(M):
               "Should I stop the camera?", "Which object should I pick up?", "I can't turn the lights on here.",
               "Do you want me to set the confidence to 0.8?", "I have no control for that."):
         assert not M.CLAIMS_DONE.match(s), s
+
+
+def test_the_first_start_makes_the_token_and_logs_no_link(tmp_path):
+    # A person at a terminal gets a link with the token; a log file (Colab, a job) never does.
+    tok = tmp_path / "mantis_token"
+    env = dict(os.environ, MANTIS_FAKE_LLM="1", MANTIS_FAKE_DETECT="1")
+    p = subprocess.Popen([sys.executable, os.path.join(ROOT, "server", "mantis_server.py"), "--token-file", str(tok),
+                          "--listen", "127.0.0.1:%d" % (PORT + 7)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
+    try:
+        for _ in range(100):
+            if tok.exists() and tok.read_text():
+                break
+            time.sleep(0.1)
+        time.sleep(1.5)
+    finally:
+        p.terminate()
+        out = p.communicate(timeout=10)[0].decode()
+    token = tok.read_text().strip()
+    assert len(token) >= 24 and (tok.stat().st_mode & 0o777) == 0o600
+    assert "made a new token" in out and token not in out and "#u=" not in out

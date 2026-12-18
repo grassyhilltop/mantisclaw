@@ -559,11 +559,11 @@
           h('li', {}, 'Install Ollama (', ext('https://ollama.com', 'ollama.com'), '). Then, in a terminal, get the model: about 4 GB, quickest on an NVIDIA GPU.',
             cmd('ollama pull nemotron-3.5-bolt:e2b')),
           h('li', {}, 'Get MantisClaw:', cmd(`git clone ${REPO}\ncd mantisclaw`)),
-          h('li', {}, 'Make a token and start the server (on Windows, type python instead of python3):',
+          h('li', {}, 'Start the server (on Windows, type python instead of python3). The first time, it makes a token and keeps it in the file mantis_token:',
             // The token is written by Python itself, not by a shell's "> file": Windows PowerShell 5 would write that as UTF-16.
-            cmd('python3 -c "import secrets; open(\'mantis_token\', \'w\').write(secrets.token_urlsafe(24))"\npython3 server/mantis_server.py --token-file mantis_token')),
-          h('li', {}, 'Paste the token here. It is the text in the file mantis_token: show it with ', h('code', { text: 'cat mantis_token' }),
-            ' (Windows: ', h('code', { text: 'type mantis_token' }), ').')),
+            cmd('python3 server/mantis_server.py --token-file mantis_token')),
+          h('li', {}, 'Click the link the server prints, or paste here the token it prints (it is also in the file mantis_token: ', h('code', { text: 'cat mantis_token' }),
+            ', on Windows ', h('code', { text: 'type mantis_token' }), ').')),
         ...form(LOCAL_URL));
       else body.append(
         h('ol', { class: 'mantis-link-steps' },

@@ -511,11 +511,11 @@ running below it.
 curl -fsSL https://ollama.com/install.sh | sh && ollama pull nemotron-3.5-bolt:e2b
 git clone https://github.com/grassyhilltop/mantisclaw && cd mantisclaw
 g++ -O2 -std=c++17 -o guard/mantis_guard guard/mantis_guard.cpp
-python3 -c "import secrets; print(secrets.token_urlsafe(32))" > token.txt && chmod 600 token.txt
-python3 server/mantis_server.py --token-file token.txt           # add --detector yolo26n.pt for GPU detection (pip install ultralytics)
+python3 server/mantis_server.py --token-file mantis_token       # add --detector yolo26n.pt for GPU detection (pip install ultralytics)
 ```
 
-Then open the page, choose "This computer", and paste `http://127.0.0.1:8765` and the token.
+The first start makes the token (in `mantis_token`, readable only by you). The server then prints a link to the page
+that connects with it; or choose "This computer" on the page and paste the token.
 
 **A NemoClaw sandbox in front.** On a machine with Docker, with the server's address and token:
 
