@@ -728,10 +728,12 @@ async function main() {
   const stateSays = await until(() => { const st = Mantis.actions.state(); return st.seen.person === 1 && /^gpu server, \d+ ms old$/.test(st.objects_from); }, null, 20000);
   s = await ev(() => { const st = Mantis.actions.state(); return [st.seen, st.objects_from]; });
   check('cloud: the agent\'s state counts it ("seen": person 1) and says where it came from and how old it is', stateSays, s);
-  await until(() => /^Objects from the GPU server · \d+ ms old$/.test(($('mantisCloudTag') || {}).textContent || ''), null, 20000);
+  // the tag is taken in the same moment it reads right: a busy tab may show "none under 1000 ms old" a frame later
+  await until(() => { const t = ($('mantisCloudTag') || {}).textContent || ''; if (!/^Objects from the GPU server · \d+ ms old$/.test(t)) return false; window.__tagSnap = t; return true; }, null, 20000);
   s = await ev(() => { const tg = $('mantisCloudTag'), t = id => ($(id) || {}).textContent || '';
     return { tag: tg ? tg.textContent : '', shown: !!tg && tg.getClientRects().length > 0, inStage: !!tg && tg.parentElement === view.parentElement, st: Mantis.cloud.stats(),
       perf: !!$('mantisCloudPerf') && !$('mantisCloudPerf').hidden, age: t('mcAge'), trip: t('mcTrip'), fr: t('mcFrame'), own: t('mcOwn'), note: t('mantisCloudPerfNote'), nums: t('mantisCloudNums'), remote: Mantis.remote.stats().on }; });
+  s.tag = await ev(() => window.__tagSnap || '');
   check('cloud: the video says where the boxes come from and how old they are', s.shown && s.inStage && /^Objects from the GPU server · \d+ ms old$/.test(s.tag), s.tag);
   check('cloud: stats give the age (under the 1000 ms limit), the round trip and the rate', s.st.max_age_ms === 1000 && s.st.age_shown_ms > 0 && s.st.age_shown_ms <= 1000 && s.st.round_trip_ms > 0 && s.st.network_ms > 0 && s.st.results_per_s > 0, s.st);
   check('cloud: tiles under the page\'s own: the boxes\' age, the round trip, and this tab\'s time a frame with the server\'s objects and with its own',
