@@ -1,0 +1,8 @@
+The mantis tools still indicate that the camera page is **not connected**. I cannot perform actions like turning off the depth map or controlling the arm until the connection is established.
+
+Please provide the necessary information to connect to the mantis system. This might include:
+
+1.  **Connection details:** Host address, port, or any required API keys.
+2.  **Initialization commands:** Any specific commands (e.g., starting a service, running a discovery script) needed to get the camera page connected.
+
+Once connected, I can use the `mantis__mantis_actions` tool to see the available functions for depth map control and arm manipulation and then execute the sequence.

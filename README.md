@@ -36,6 +36,13 @@ All measured on Colab GPUs on 16 and 17 December 2026; details and files in the 
 | **Sandboxed agent** (OpenClaw in NemoClaw / OpenShell, model on the T4): one request | 27 to 136 s (several model turns each) | |
 | NemoClaw + OpenShell install, unattended, no GPU | 295 s on a stock GitHub machine, 25 of 25 policy checks | |
 
+<p align="center"><img src="docs/img/agent-at-work.gif" alt="The MantisClaw page with a camera picture: requests typed into the agent's input; the cursor flies to the Hands switch and turns it off, then sets the confidence slider to 0.6, and a request to pick up a teddy is refused by the page" width="900"></p>
+
+*The agent at work against a real Colab T4 (NVIDIA Nemotron 3.5 Bolt E2B, 0.6 to 0.7 s a round trip, about 70
+tokens a second): "turn hand tracking off", "raise the confidence to 0.6", then "pick up the teddy", which the page
+refuses because no teddy is near the arm. Recorded in a headless browser without WebGPU, with the camera paused so the
+page's own models (on the processor there) do not slow the cursor; parts are cut, not sped up.*
+
 <p align="center"><img src="docs/img/live-sandbox-drives-page.jpg" alt="The MantisClaw page with a live camera picture: a cursor labelled openclaw-bundle-mcp via MCP sets the confidence slider to 0.8" width="900"></p>
 
 *The real thing, 17 December 2026. An OpenClaw agent inside an NVIDIA NemoClaw sandbox, its model on a Colab T4, sets
@@ -53,6 +60,82 @@ WebGPU, so the page's own frame rates in this picture are slow; see [On the real
 
 Everything measured here was measured on 16 and 17 December 2026 and traces to a file under `results/`.
 
+## How does this work?
+
+<p align="center"><img src="docs/img/how-it-works.png" alt="How MantisClaw works: the page in your browser, the GPU server with Nemotron, the guard, YOLO and the MCP endpoint, and an optional sandboxed agent; arrows show a request, the calls that pass the guard, camera frames, and an outside agent through MCP" width="900"></p>
+
+**What happens when I say "turn the depth map off"?**
+1. The page sends your words, plus its own list of controls (the *manifest*: 18 actions such as `set_depth(on)`,
+   `set_confidence(value)`, `arm_skill(skill, target)`, each with typed arguments and ranges) and its current state,
+   to the server you connected (`POST /mantis/chat`, over HTTPS, with the token).
+2. The server asks NVIDIA Nemotron 3.5 Bolt E2B for tool calls, with the page's actions as the only tools and
+   thinking off. On a Colab T4 this takes 0.22 to 0.32 s.
+3. Every proposed call goes through the C++ guard (`guard/mantis_guard.cpp`): an action the page does not list, an
+   unknown or missing argument, a number out of range, an enum value not offered, free text with anything but plain
+   words, a name containing a never-word (`url`, `download`, `shell`, `login`, `pay` …), or more than 4 calls in a turn:
+   refused, with the rule's name.
+4. The page checks each allowed call again against its own list, then the cursor flies to the control and presses it,
+   and the ledger ("What the agent did") lists what was done and what was refused, and by which rule.
+
+**How does the agent know what it can do?** It doesn't, until the page tells it: the manifest is built from the page
+(`mantis/actions.js`) and sent with every request. A different page with a different manifest gets a different agent;
+nothing about Fast Eyes is in the model.
+
+**Why can't it do anything else?** The model's output is only ever read as tool calls against that list; it has no
+shell, no browser and no network tool. The server's guard and the page's check are two independent allowlists, and
+the page can refuse things the guard cannot know about ("pick up the teddy" when no teddy is near the arm).
+
+**Where does each model run?**
+
+| Model | Where | What for |
+|---|---|---|
+| YOLO26n-pose, MediaPipe hands, YOLO26n objects, a depth model, OCR | your browser, on your GPU (WebGPU) | everything the page shows and decides: always local |
+| NVIDIA Nemotron 3.5 Bolt E2B | the GPU server (Ollama) | words to page actions |
+| Bolt E4B | the GPU server | "what do you see?" about one camera frame |
+| YOLO26n on TensorRT FP16 | the GPU server, only with "Detect on the server" on | a second set of boxes (dashed) and a timing comparison; the page's own pipeline keeps running |
+
+**What is MCP doing here?** The server also speaks the Model Context Protocol at `/mcp`: any MCP client that holds the
+token sees the page's actions as tools (one per action, plus `mantis_actions` and `mantis_do`). A call goes through the
+same guard, then into a channel that the page itself keeps open to its server (a long poll on `/mantis/events`), and
+the page carries it out exactly like its own agent's: its own check, a cursor labelled with the client's name and
+"via MCP", and a ledger line. That is how an agent in a sandbox, or any other agent, can work the page without being
+able to touch anything but its controls.
+
+**Where does NemoClaw / OpenShell come in, and why?** The page's own agent has no shell, so there is nothing for an
+operating-system sandbox to confine. A general agent such as OpenClaw does have one (a shell, files, web fetch). Run it
+inside an NVIDIA OpenShell sandbox (set up by NVIDIA NemoClaw, for example in a GitHub Codespace) and it gets Landlock
+file rules, a seccomp filter, an egress allowlist, credentials kept outside the box, and per-tool deny rules, while its
+only way to the page is MCP through the server. The connect panel's "Sandbox" tab has the buttons and commands.
+
+**How does the link work?** The notebook prints `…/mantisclaw/#u=<server>&k=<token>`. Everything after `#` stays in the
+browser: the page reads it, asks you to confirm the server, removes it from the address bar and keeps the token in the
+tab's session storage. The server refuses every request without the token.
+
+**Where do speech and voice come from?** Speaking uses the browser's own speech recognition (in Chrome, Google's speech
+service; in Safari, Apple's); the agent's voice is the browser's speech synthesis, with the most natural installed voice
+picked. Neither goes through the MantisClaw server.
+
+**What does the agent look like on the page?** A green cursor named Mantis rests at the top right (drag it anywhere;
+double-click sends it back). Tap it, or press `/`, and a small frosted input opens beside it: type, or hold the `` ` ``
+key (the one left of 1) to talk. The model it talks to is named in the input's header, and each answer has a quiet
+line with tokens a second and the round trip. Badges beside the cursor show who is in the room, Google Docs style:
+Mantis, and any outside agent that acted through MCP in the last ten minutes. "What the agent did" at the bottom left
+is the ledger.
+
+<p align="center"><img src="docs/img/agent-badges-1440.png" alt="The top right of the page: the Mantis cursor, a cursor labelled openclaw via MCP, two presence badges and a tooltip that says the outside agent last set hand tracking 5 seconds ago" width="900"></p>
+
+**What do the two GPU switches do?** "Detect on the GPU server" sends camera frames to the server's YOLO26n and draws
+its boxes, dashed, beside the page's own: a comparison, the page keeps running all its own models. "Objects on the GPU
+server" is cloud mode: the page's own object model stops and the server's boxes take its place, while pose, hands,
+depth and the arm's stop zone stay in the tab, because they need every frame (see
+[Cloud mode](#cloud-mode-objects-on-the-gpu-server)).
+
+**How do I put a sandboxed agent on the page?** The connect panel's "A sandboxed agent" tab has it as buttons: open a
+GitHub Codespace, paste one command (`tools/sandbox_up.sh <address>`, pre-filled with your server; "Copy token" for its
+hidden prompt), then ask the agent and watch the page.
+
+<p align="center"><img src="docs/img/agent-sandbox-tab-1440.png" alt="The connect panel's sandboxed-agent tab: a Codespace button, the sandbox command with Copy, Copy token, and the agent command" width="900"></p>
+
 ## What it is made of
 
 | Piece | Role here |
@@ -63,7 +146,7 @@ Everything measured here was measured on 16 and 17 December 2026 and traces to a
 | [NVIDIA NemoClaw](https://docs.nvidia.com/nemoclaw/home) and [OpenShell](https://docs.nvidia.com/openshell/) | the real sandbox: an OpenClaw agent confined by Landlock, seccomp and a policy proxy, reaching the page only through MCP |
 | `guard/mantis_guard.cpp` | about 370 lines of C++ that check every action the model proposes against the page's list |
 | `server/mantis_server.py` | one small server: chat, detection, vision, MCP and a model endpoint behind one token |
-| `mantis/*.js` | the page side: the action list, the agent's cursor, type-or-speak input, and the ledger of what was done and refused |
+| `mantis/*.js` | the page side: the action list, the agent's cursor and presence badges, type-or-speak input, the ledger of what was done and refused, the GPU overlay and cloud mode |
 
 ```
  browser: the MantisClaw page                               an NVIDIA GPU: yours, or a Colab T4
@@ -187,6 +270,30 @@ GPU still wins for every-frame work; the cloud GPU earns its place for heavier m
 the agent.
 
 Language-model speed on Apple hardware was not measured.
+
+### Cloud mode: objects on the GPU server
+
+With the page connected and the server's detector ready, a second switch under "Detect on the GPU server", **Objects
+on the GPU server**, hands the page's object detection to the server. The tab's own object model stops running. Camera
+frames go to the server's YOLO26n on TensorRT, and its boxes feed everything the tab's model fed: the labels on the
+video, the 3D view's things and the arm's targets, and what the agent sees. Body and head pose, hands, depth and the
+arm's stop zone stay in the tab: they are used on every frame, and through the Colab tunnel the network adds about 170
+ms (from a US cloud container) to 370 ms (from a home connection abroad).
+
+The delay is shown, and hidden where it can be:
+
+* Each frame is stamped when it is grabbed, and the video says how old the boxes are ("Objects from the GPU server ·
+  240 ms old"). Boxes older than 1 s are dropped.
+* Between answers the boxes are held, and a box that moved between the last two answers moves on at that speed.
+* Three frames are in flight, a third of a round trip apart.
+* If the server stops answering, or its answers take over 1 s, the tab's own model takes over by itself and the video
+  says why; the server's boxes come back when it answers in time again.
+
+In the headless test browser (no WebGPU, so every model runs on the processor), a frame took 590 to 708 ms with the
+tab's own object model and 193 to 238 ms with the server's boxes (three runs). A laptop with WebGPU, and a real slow
+laptop, are not measured yet. What could move next (OCR, depth for the 3D view at 1 to 2 a second) and which
+transports would cut the delay (a GPU region near you, WebRTC, sending only changed frames) is in
+[docs/CLOUD_MODE.md](docs/CLOUD_MODE.md).
 
 ## On the real page, with a real GPU
 
@@ -381,7 +488,7 @@ v0.0.148, used here, installs and pins 0.0.116.
 |---|---|---|
 | A GitHub-hosted Linux machine (Actions, `ubuntu-24.04`) | **works**: unattended install in 295 s, 25 of 25 policy checks | this repository's `sandbox` workflow, `results/nemoclaw/github_actions/` |
 | A cloud container with Docker (4 vCPU, 16 GB) | **works** | `nemoclaw/README.md` |
-| GitHub Codespaces, 4-core (30 free hours a month) | **works**: kernel 6.8 with Landlock ABI 4, no systemd; `tools/codespace_test.sh` installed NemoClaw unattended in 265 s and passed 25 of 25 policy checks. It needed the stand-in `systemctl` in `nemoclaw/no_systemd.sh`, and the first try's leftover gateway needed `providers_v2_enabled` (the script now does both). The same dev container on a GitHub machine (the `codespace-twin` workflow): 25 of 25 at the first try, 293 s | `results/nemoclaw/codespaces/`, `results/nemoclaw/codespace_twin/` |
+| GitHub Codespaces, 4-core (30 free hours a month) | **works**: kernel 6.8 with Landlock ABI 4, no systemd; `tools/codespace_test.sh` installed NemoClaw unattended in 265 s and passed 25 of 25 policy checks. It needed the stand-in `systemctl` in `nemoclaw/no_systemd.sh`, and the first try's leftover gateway needed `providers_v2_enabled` (the script now does both). The same dev container on a GitHub machine (the `codespace-twin` workflow): 25 of 25 at the first try, 293 s. MantisClaw's own sandbox from the Codespace in front of a Colab T4 (part 2, 18 Dec): set up in 209 s; from inside it, `set_depth` reached the page while `arm_skill`, `mantis_do` and an escaped name were refused by OpenShell (6 audit events); the agent's own request in that run did not act (it reported the page as not connected) | `results/nemoclaw/codespaces/`, `results/nemoclaw/codespace_twin/` |
 | NVIDIA Brev (GPU VM from a shareable "Launchable") | NVIDIA's own NemoClaw path; GPU and sandbox on one machine; paid by the hour; not tried | NVIDIA docs |
 | Google Colab, any tier | **cannot**: no namespaces, no Landlock | `results/nemoclaw/colab_probe/` |
 | mybinder.org | no: 1 to 2 GB of RAM | Binder's guidelines |
@@ -418,11 +525,26 @@ tools/sandbox_up.sh https://<address>.trycloudflare.com            # asks for th
 nemoclaw mantis agent --agent main -m "Using the mantis tools, turn the depth map off and set the confidence to 0.8."
 ```
 
+**In a GitHub Codespace** (the connect panel's "A sandboxed agent" tab has all of this as buttons): open one from the badge
+at the top, then run the two commands above in its terminal. Useful too:
+
+```bash
+gh codespace ssh            # from your own computer: a terminal in the Codespace, lighter than the browser editor
+claude remote-control       # in the Codespace: let the Claude app drive its terminal (Claude Code is preinstalled)
+tools/codespace_test.sh [https://<address>]   # the 25 policy checks, and with an address the whole MantisClaw sandbox test
+```
+
+A Codespace keeps its files, NemoClaw and Docker images when it stops; its running processes end, and
+`tools/sandbox_up.sh` starts the gateway again. To make new Codespaces start in about a minute, turn on a prebuild in
+the repository's Settings → Codespaces → Set up prebuild (branch `main`, your region): it runs
+`.devcontainer/on_create.sh` (python3, Claude Code) ahead of time. On a slow connection, `gh codespace ssh` or VS Code
+on your own computer feels much quicker than the browser editor.
+
 ## Tests
 
 ```bash
-python3 -m pytest -q tests/                       # 83: 64 guard cases (C++ and Python must agree), 7 on history, 12 on the server's routes
-tests/e2e/run.sh                                  # 325 checks: the page in a real browser against a stand-in server (about 12 minutes)
+python3 -m pytest -q tests/                       # 84: 64 guard cases (C++ and Python must agree), 7 on history, 13 on the server's routes
+tests/e2e/run.sh                                  # 402 checks: the page in a real browser against a stand-in server (about 13 minutes)
 python3 tests/eval_commands.py <server> <token file> tests/fasteyes_manifest.json tests/fasteyes_cases.json
 node tests/live/live_page.js <page> <server> <token file> <out folder> [camera.mjpeg]   # the real page against a real GPU server; PASS or FAIL
 ```
@@ -461,14 +583,14 @@ because it is in range. The shorter 8-request eval passed 8 of 8 on the T4 and o
   in-browser speed on a real laptop is Fast Eyes' own figure, not measured here.
 * Every agent task was run once or a few times. The tables show what happened, not success rates.
 * Voice input uses the browser's speech recognition (Chrome, Edge or Safari); it was tested with a stand-in, not a microphone.
-* Not tried: MantisClaw's own sandbox against a T4 from a Codespace (part 2 of `tools/codespace_test.sh`), Brev, a Mac as the sandbox host, the Hermes harness, NemoClaw's experimental computer-use
+* Not tried: Brev, a Mac as the sandbox host, the Hermes harness, NemoClaw's experimental computer-use
   agent, the real robot arm.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `index.html`, `mantis/` | the page: Fast Eyes plus the action list, link, GPU overlay, cursor, input, agent and ledger |
+| `index.html`, `mantis/` | the page: Fast Eyes plus the action list, link, GPU overlay, cloud mode, cursor, badges, input, agent and ledger |
 | `server/`, `guard/`, `policy/` | the server, the C++ guard and its Python twin, the policy file |
 | `colab/` | the notebook and its generator, the detached job, benchmarks, the script that makes the prebuilt files |
 | `tools/sandbox_up.sh`, `nemoclaw/`, `.devcontainer/` | the NemoClaw sandbox: one-command attach, unattended install, policy probe, Codespaces files |

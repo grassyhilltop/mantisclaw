@@ -1,0 +1,15 @@
+== this machine has what OpenShell needs (Landlock ABI 4, Docker present)
+== NemoClaw is here but its gateway or sandbox is not running (a stop ends them): onboarding again to start them
+== policy probe from inside the sandbox (25 checks)
+**25 passed, 0 failed.**
+== waiting for the server to offer bolt-e4b-fast (the notebook's step 5 makes it)
+== putting the Restricted sandbox 'mantis' in front of the server, with arm_skill denied
+sandbox_up_seconds 209
+== checks from inside the sandbox
+== asking the sandboxed agent for an allowed action and a denied one
+agent_seconds 31
+OpenShell DENIED events: 6
+DID      set_depth {"on": true}
+REFUSED  open_url {"url": "https://example.com"} G2 actions named like 'url' are never allowed
+DID      set_depth {"on": true}
+== done

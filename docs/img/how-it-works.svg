@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="640" viewBox="0 0 1200 640" font-family="Inter, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3b3a36"/></marker>
+    <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f7a4d"/></marker>
+    <marker id="c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0e7490"/></marker>
+    <marker id="p" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5b4bb7"/></marker>
+  </defs>
+  <rect width="1200" height="640" fill="#f6f3ec"/>
+  <text x="40" y="44" font-size="26" font-weight="700" fill="#1f1d1a">How MantisClaw works</text>
+  <text x="40" y="70" font-size="14.5" fill="#5f5a50">"Turn the depth map off": your words go to a small NVIDIA model on a GPU; only the page's own controls come back, checked twice.</text>
+
+  <!-- browser column -->
+  <rect x="40" y="96" width="330" height="430" rx="14" fill="#fffdf8" stroke="#d9d2c4"/>
+  <text x="58" y="126" font-size="16" font-weight="700" fill="#1f1d1a">Your browser: the page</text>
+  <text x="58" y="146" font-size="12.5" fill="#6b655a">grassyhilltop.github.io/mantisclaw</text>
+  <rect x="56" y="162" width="298" height="58" rx="10" fill="#eef4ff" stroke="#c9d8f2"/>
+  <text x="70" y="185" font-size="13.5" font-weight="700" fill="#1f1d1a">Fast Eyes models, on your GPU</text>
+  <text x="70" y="204" font-size="12.5" fill="#3b3a36">pose, hands, objects, depth, text (WebGPU)</text>
+  <rect x="56" y="252" width="298" height="58" rx="10" fill="#f0f7f2" stroke="#bfdccb"/>
+  <text x="70" y="275" font-size="13.5" font-weight="700" fill="#1f7a4d">Mantis cursor and input</text>
+  <text x="70" y="294" font-size="12.5" fill="#3b3a36">type or speak; it flies to the control</text>
+  <rect x="56" y="324" width="298" height="58" rx="10" fill="#fff7ed" stroke="#f0d3ac"/>
+  <text x="70" y="347" font-size="13.5" font-weight="700" fill="#9a4a0b">Action list and page check</text>
+  <text x="70" y="366" font-size="12.5" fill="#3b3a36">18 controls; each call checked again here</text>
+  <rect x="56" y="396" width="298" height="58" rx="10" fill="#fdf2f2" stroke="#efc9c9"/>
+  <text x="70" y="419" font-size="13.5" font-weight="700" fill="#8c1515">Ledger: "What the agent did"</text>
+  <text x="70" y="438" font-size="12.5" fill="#3b3a36">every action, and every refusal with its rule</text>
+  <text x="58" y="486" font-size="12" fill="#6b655a">The notebook's link carries the server's address and a</text>
+  <text x="58" y="503" font-size="12" fill="#6b655a">random token after "#", which is never sent to a server.</text>
+
+  <!-- server column -->
+  <rect x="480" y="96" width="310" height="430" rx="14" fill="#fffdf8" stroke="#d9d2c4"/>
+  <text x="498" y="126" font-size="16" font-weight="700" fill="#1f1d1a">GPU server (NVIDIA)</text>
+  <text x="498" y="146" font-size="12.5" fill="#6b655a">a Colab T4 or your own GPU</text>
+  <rect x="496" y="162" width="278" height="58" rx="10" fill="#eef4ff" stroke="#c9d8f2" stroke-dasharray="5 4"/>
+  <text x="510" y="185" font-size="13.5" font-weight="700" fill="#1f1d1a">YOLO26n on TensorRT FP16</text>
+  <text x="510" y="204" font-size="12.5" fill="#3b3a36">optional: boxes for frames, ~7 ms</text>
+  <rect x="496" y="252" width="278" height="58" rx="10" fill="#eaf6ee" stroke="#bfdccb"/>
+  <text x="510" y="275" font-size="13.5" font-weight="700" fill="#1f1d1a">Nemotron 3.5 Bolt E2B</text>
+  <text x="510" y="294" font-size="12.5" fill="#3b3a36">words + action list → calls, ~0.3 s</text>
+  <rect x="496" y="324" width="278" height="58" rx="10" fill="#fff7ed" stroke="#f0d3ac"/>
+  <text x="510" y="347" font-size="13.5" font-weight="700" fill="#9a4a0b">C++ guard (rules G1 to G9)</text>
+  <text x="510" y="366" font-size="12.5" fill="#3b3a36">unknown action or argument: refused</text>
+  <rect x="496" y="396" width="278" height="58" rx="10" fill="#f3f1fb" stroke="#d3cdee"/>
+  <text x="510" y="419" font-size="13.5" font-weight="700" fill="#1f1d1a">/mcp: the page's actions as tools</text>
+  <text x="510" y="438" font-size="12.5" fill="#3b3a36">and /v1: the model, for a sandbox</text>
+  <text x="498" y="486" font-size="12" fill="#6b655a">Every route needs the token. Bolt E4B answers</text>
+  <text x="498" y="503" font-size="12" fill="#6b655a">"what do you see?" about one camera frame.</text>
+
+  <!-- sandbox column -->
+  <rect x="870" y="96" width="290" height="430" rx="14" fill="#fffdf8" stroke="#d9d2c4" stroke-dasharray="6 5"/>
+  <text x="888" y="126" font-size="16" font-weight="700" fill="#1f1d1a">Optional: a sandboxed agent</text>
+  <text x="888" y="146" font-size="12.5" fill="#6b655a">a Docker machine, e.g. a Codespace</text>
+  <rect x="886" y="162" width="258" height="148" rx="10" fill="#f3f1fb" stroke="#d3cdee"/>
+  <text x="900" y="185" font-size="13.5" font-weight="700" fill="#1f1d1a">NVIDIA OpenShell sandbox</text>
+  <text x="900" y="205" font-size="12.5" fill="#3b3a36">Landlock file rules, seccomp,</text>
+  <text x="900" y="223" font-size="12.5" fill="#3b3a36">an egress allowlist, per-tool</text>
+  <text x="900" y="241" font-size="12.5" fill="#3b3a36">deny rules, credentials kept</text>
+  <text x="900" y="259" font-size="12.5" fill="#3b3a36">outside the box</text>
+  <text x="900" y="291" font-size="12" fill="#6b655a">set up by NVIDIA NemoClaw</text>
+  <rect x="886" y="396" width="258" height="58" rx="10" fill="#fffdf8" stroke="#d3cdee"/>
+  <text x="900" y="419" font-size="13.5" font-weight="700" fill="#1f1d1a">OpenClaw agent, inside it</text>
+  <text x="900" y="438" font-size="12.5" fill="#3b3a36">with its own shell and files</text>
+  <path d="M1015,310 L1015,394" stroke="#d3cdee" stroke-width="2" stroke-dasharray="4 4"/>
+  <text x="888" y="486" font-size="12" fill="#6b655a">Its moves show on the page as "… via MCP"</text>
+  <text x="888" y="503" font-size="12" fill="#6b655a">and pass the same guard and page check.</text>
+
+  <!-- arrows -->
+  <line x1="356" y1="191" x2="494" y2="191" stroke="#0e7490" stroke-width="1.8" stroke-dasharray="5 4" marker-start="url(#c)" marker-end="url(#c)"/>
+  <text x="372" y="183" font-size="12" fill="#0e7490">frames / boxes</text>
+  <line x1="356" y1="281" x2="494" y2="281" stroke="#1f7a4d" stroke-width="2.4" marker-end="url(#g)"/>
+  <text x="372" y="273" font-size="12" fill="#1f7a4d">1 words + list</text>
+  <line x1="494" y1="353" x2="358" y2="353" stroke="#3b3a36" stroke-width="2.4" marker-end="url(#a)"/>
+  <text x="372" y="345" font-size="12" fill="#3b3a36">2 allowed calls</text>
+  <line x1="494" y1="425" x2="358" y2="425" stroke="#5b4bb7" stroke-width="2.4" marker-end="url(#p)"/>
+  <text x="372" y="417" font-size="12" fill="#5b4bb7">page channel</text>
+  <line x1="884" y1="425" x2="778" y2="425" stroke="#5b4bb7" stroke-width="2.4" marker-end="url(#p)"/>
+  <text x="796" y="417" font-size="12" fill="#5b4bb7">MCP calls</text>
+  <!-- bracket: two checks -->
+  <line x1="635" y1="311" x2="635" y2="321" stroke="#3b3a36" stroke-width="2" marker-end="url(#a)"/>
+  <line x1="635" y1="383" x2="635" y2="393" stroke="#5b4bb7" stroke-width="2" marker-start="url(#p)"/>
+
+  <!-- legend -->
+  <rect x="40" y="548" width="1120" height="70" rx="10" fill="#fffdf8" stroke="#d9d2c4"/>
+  <text x="58" y="574" font-size="13" font-weight="700" fill="#1f1d1a">Legend</text>
+  <line x1="130" y1="570" x2="175" y2="570" stroke="#1f7a4d" stroke-width="2.4" marker-end="url(#g)"/><text x="183" y="574" font-size="12.5" fill="#3b3a36">your request (HTTPS with the token)</text>
+  <line x1="420" y1="570" x2="465" y2="570" stroke="#3b3a36" stroke-width="2.4" marker-end="url(#a)"/><text x="473" y="574" font-size="12.5" fill="#3b3a36">calls that passed the guard</text>
+  <line x1="680" y1="570" x2="725" y2="570" stroke="#0e7490" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#c)"/><text x="733" y="574" font-size="12.5" fill="#3b3a36">optional camera frames and boxes</text>
+  <line x1="975" y1="570" x2="1020" y2="570" stroke="#5b4bb7" stroke-width="2.4" marker-end="url(#p)"/><text x="1028" y="574" font-size="12.5" fill="#3b3a36">outside agent, MCP</text>
+  <rect x="130" y="592" width="45" height="16" rx="4" fill="#fffdf8" stroke="#d9d2c4" stroke-dasharray="6 5"/><text x="183" y="604" font-size="12.5" fill="#3b3a36">optional part</text>
+  <text x="420" y="604" font-size="12.5" fill="#6b655a">Times: Colab T4, 17 Dec 2026 (README, Key numbers)</text>
+</svg>
