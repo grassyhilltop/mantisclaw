@@ -115,6 +115,11 @@ else
     fetch "$NEMOCLAW_SH_URL" "$D/nemoclaw.sh" "$NEMOCLAW_SH_SHA256" "the NemoClaw installer"
     say "installer sha256 $NEMOCLAW_SH_SHA256 (checked), NemoClaw $NEMOCLAW_INSTALL_TAG"
   fi
+  # One installer at a time: a second run would race the first inside ~/.nemoclaw/source ("rm: cannot remove …: Directory
+  # not empty", seen in a Codespace on 18 Dec 2026). A checkout half-written by an interrupted run is removed first.
+  exec 9> "$HOME/.mantis-nemoclaw-install.lock"
+  flock -w 900 9 || { say "another NemoClaw install is still running here: wait for it to finish, then run this again"; exit 1; }
+  if [ -d "$HOME/.nemoclaw/source" ] && ! nemoclaw --version > /dev/null 2>&1; then rm -rf "$HOME/.nemoclaw/source"; fi
   say "running the NemoClaw installer (about 8 minutes the first time)"
   bash "$D/nemoclaw.sh" > "$LOGS/nemoclaw-install.log" 2>&1 || retry_v2 || { say "installer failed: see $LOGS/nemoclaw-install.log"; exit 1; }
   rm -rf "$D"
