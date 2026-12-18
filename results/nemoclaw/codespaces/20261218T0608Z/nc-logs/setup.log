@@ -1,0 +1,4 @@
+2026-12-18T06:08:54Z pulling nemotron-3.5-bolt:e2b
+2026-12-18T06:08:55Z installer sha256 53e8da61f16c5cc971a266e5e7d40eebbab08c264f98c03e59a868533456ce42 (checked), NemoClaw v0.0.148
+2026-12-18T06:08:55Z running the NemoClaw installer (about 8 minutes the first time)
+2026-12-18T06:09:03Z installer failed: see results/nemoclaw/codespaces/20261218T0608Z/nc-logs/nemoclaw-install.log

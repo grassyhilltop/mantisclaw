@@ -1,0 +1,5 @@
+Installing NemoClaw and creating sandbox 'mantis' (Restricted tier) ...
+2026-12-18T06:09:21Z using the remote endpoint for bolt-e4b-fast
+2026-12-18T06:09:21Z installer sha256 53e8da61f16c5cc971a266e5e7d40eebbab08c264f98c03e59a868533456ce42 (checked), NemoClaw v0.0.148
+2026-12-18T06:09:21Z running the NemoClaw installer (about 8 minutes the first time)
+2026-12-18T06:10:58Z installer failed: see /tmp/mantis-sandbox-logs/nemoclaw-install.log

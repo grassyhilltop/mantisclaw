@@ -1,0 +1,12 @@
+== this machine has what OpenShell needs (Landlock ABI 4, Docker present)
+== installing NemoClaw, OpenShell and Nemotron 3.5 Bolt E2B on the CPU (unattended, about 5 to 8 minutes)
+== policy probe from inside the sandbox (25 checks)
+**13 passed, 12 failed.**
+== waiting for the server to offer bolt-e4b-fast (the notebook's step 5 makes it)
+== putting the Restricted sandbox 'mantis' in front of the server, with arm_skill denied
+sandbox_up_seconds 99
+== checks from inside the sandbox
+== asking the sandboxed agent for an allowed action and a denied one
+agent_seconds 0
+OpenShell DENIED events: 0
+== done

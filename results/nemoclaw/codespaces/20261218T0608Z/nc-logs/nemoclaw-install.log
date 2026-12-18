@@ -1,0 +1,23 @@
+[INFO] NemoClaw v1 is available: https://docs.nvidia.com/nemoclaw/v1/install. This script installs NemoClaw Classic.
+
+   ███╗   ██╗███████╗███╗   ███╗ ██████╗  ██████╗██╗      █████╗ ██╗    ██╗
+   ████╗  ██║██╔════╝████╗ ████║██╔═══██╗██╔════╝██║     ██╔══██╗██║    ██║
+   ██╔██╗ ██║█████╗  ██╔████╔██║██║   ██║██║     ██║     ███████║██║ █╗ ██║
+   ██║╚██╗██║██╔══╝  ██║╚██╔╝██║██║   ██║██║     ██║     ██╔══██║██║███╗██║
+   ██║ ╚████║███████╗██║ ╚═╝ ██║╚██████╔╝╚██████╗███████╗██║  ██║╚███╔███╔╝
+   ╚═╝  ╚═══╝╚══════╝╚═╝     ╚═╝ ╚═════╝  ╚═════╝╚══════╝╚═╝  ╚═╝ ╚══╝╚══╝
+
+  Launch OpenClaw in an OpenShell sandbox.  v0.0.148
+
+
+[1/3] Node.js
+  ──────────────────────────────────────────────────
+[INFO]  Node.js found: v22.24.0
+[INFO]  Runtime OK: Node.js v22.24.0, npm 10.9.9
+
+[2/3] NemoClaw CLI
+  ──────────────────────────────────────────────────
+[INFO]  Installer payload is not a persistent source checkout — installing from GitHub…
+[INFO]  Installing NemoClaw from GitHub…
+[INFO]  Resolved install ref: 753b48d393eeef9dcb51196545b07bf1ba784352
+rm: cannot remove '/home/vscode/.nemoclaw/source': Directory not empty
