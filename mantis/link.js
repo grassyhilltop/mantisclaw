@@ -34,7 +34,9 @@
   'use strict';
   const Mantis = window.Mantis = window.Mantis || {};
   const REPO = 'https://github.com/grassyhilltop/mantisclaw';
-  const NOTEBOOK = 'https://colab.research.google.com/github/grassyhilltop/mantisclaw/blob/main/colab/mantisclaw_colab.ipynb';
+  // the notebook prints a link back to the page that sent you: Fast Eyes has its own copy of the notebook
+  const NOTEBOOK = 'https://colab.research.google.com/github/grassyhilltop/mantisclaw/blob/main/colab/' +
+    (location.pathname.indexOf('/fast-eyes/') === 0 ? 'fasteyes_colab.ipynb' : 'mantisclaw_colab.ipynb');
   const CODESPACE = 'https://codespaces.new/grassyhilltop/mantisclaw?quickstart=1';
   const LOCAL_URL = 'http://127.0.0.1:8765';
   const STORE = 'mantis.link';

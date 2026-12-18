@@ -17,8 +17,14 @@ ap.add_argument("--idle-min", type=int, default=30)
 ap.add_argument("--cap-min", type=int, default=180)
 ap.add_argument("--ref", default="main")
 ap.add_argument("--no-artifacts", action="store_true")
-ap.add_argument("--out", default=str(ROOT / "colab" / "mantisclaw_colab.ipynb"))
+ap.add_argument("--page", choices=["mantisclaw", "fast-eyes"], default="mantisclaw", help="which page step 4's link opens")
+ap.add_argument("--out", default=None)
 A = ap.parse_args()
+if A.out is None:
+    A.out = str(ROOT / "colab" / ("fasteyes_colab.ipynb" if A.page == "fast-eyes" else "mantisclaw_colab.ipynb"))
+PAGE_NAME = "Fast Eyes" if A.page == "fast-eyes" else "MantisClaw"
+PAGE_URL = f"https://grassyhilltop.github.io/{A.page}/"
+OTHER_NAME, OTHER_URL = ("MantisClaw", "https://grassyhilltop.github.io/mantisclaw/") if A.page == "fast-eyes" else ("Fast Eyes", "https://grassyhilltop.github.io/fast-eyes/")
 
 
 def md(s):
@@ -34,7 +40,7 @@ CELLS = [
 # MantisClaw on a Colab GPU: an agent for your camera page in about two minutes
 
 Run this notebook top to bottom (**Runtime > Run all**). It turns an empty Colab GPU into a MantisClaw agent server and
-prints a link back to the MantisClaw page. A **T4** GPU is enough. Use a **paid runtime** (Pay As You Go or Pro):
+prints a link back to the {PAGE_NAME} page. A **T4** GPU is enough. Use a **paid runtime** (Pay As You Go or Pro):
 Colab's FAQ does not allow free runtimes to be used mainly through another web UI, which is what the page does.
 
 | Step | What happens |
@@ -72,6 +78,8 @@ VM after 30 minutes without use and at a hard cap.
 """),
     md("## 1. Settings, the time limit, the GPU"),
     code(f'''
+PAGE_NAME, PAGE_URL = "{PAGE_NAME}", "{PAGE_URL}"          # the page step 4's link opens
+OTHER_NAME, OTHER_URL = "{OTHER_NAME}", "{OTHER_URL}"   # the same agent works there too
 MODEL = "{A.model}"       # turns words into page actions. Bolt E2B: text only, 4 GB, the fastest on a T4.
 VISION_MODEL = "{A.vision_model}"  # answers questions about the camera picture (step 5). "none" to skip.
 DRAFT = "auto"                       # NVIDIA's DFlash drafter for Bolt E4B. auto: off on a T4, where it is slower (48 against 28
@@ -292,8 +300,8 @@ print(f"on this VM: without the token HTTP {a}   with the token HTTP {b}")
 assert (a, b) == (401, 200), "FAIL: the server must refuse a request without the token and answer one with it; no link is printed"
 done("start the server", t)
 print("PASS")
-print(f"\nYour link to the MantisClaw page (it holds the token: treat it like a password):\n\n  https://grassyhilltop.github.io/mantisclaw/#u={URL}&k={TOKEN}\n")
-print(f"The same agent on the Fast Eyes page:\n\n  https://grassyhilltop.github.io/fast-eyes/#u={URL}&k={TOKEN}\n")
+print(f"\nYour link to the {PAGE_NAME} page (it holds the token: treat it like a password):\n\n  {PAGE_URL}#u={URL}&k={TOKEN}\n")
+print(f"The same agent on the {OTHER_NAME} page:  {OTHER_URL}#u={URL}&k={TOKEN}\n")
 print(f"Or paste on the page:  address {URL}   token {TOKEN}\n")
 # Cloudflare has to publish a new tunnel address before anyone can reach it: usually seconds, but on 17 Dec 2026 it
 # took about four minutes. The tunnel was started at the first cell; wait here until it answers, then say READY.
@@ -430,6 +438,8 @@ a 25,000-token prompt and takes several model turns.
 ]
 for i, c in enumerate(CELLS):
     c["id"] = "mc-%02d" % i
+    if c["cell_type"] == "markdown":                 # the intro names the page this notebook links to
+        c["source"] = [line.replace("{PAGE_NAME}", PAGE_NAME) for line in c["source"]]
 nb = {"cells": CELLS, "metadata": {"accelerator": "GPU", "colab": {"gpuType": "T4", "provenance": []},
                                    "kernelspec": {"display_name": "Python 3", "name": "python3"}, "language_info": {"name": "python"}},
       "nbformat": 4, "nbformat_minor": 5}
