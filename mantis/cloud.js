@@ -395,7 +395,7 @@
   }
   function tagWords(st, t) {
     switch (st) {
-      case 'serving': { const a = ageNow(t); return a == null ? `Objects from the GPU server · its last boxes are over ${MAX_AGE_MS} ms old: none shown` : `Objects from the GPU server · ${Math.round(a)} ms old`; }
+      case 'serving': { const a = ageNow(t); return a == null ? `Objects from the GPU server · none under ${MAX_AGE_MS} ms old` : `Objects from the GPU server · ${Math.round(a)} ms old`; }
       case 'late': return `Objects: this tab · the server’s take ${Math.round(lastLateAge)} ms (limit ${MAX_AGE_MS})`;
       case 'lost': return 'Objects: this tab · the GPU server is not answering';
       case 'loading': return 'Objects: this tab · the server’s detector is loading';
