@@ -324,7 +324,7 @@ async function main() {
             sb.tabs.join("|") === "This server|A sandboxed agent*" && /OpenClaw agent with its own shell/.test(sb.text) && /NemoClaw \/ OpenShell/.test(sb.text) && /MCP endpoint/.test(sb.text) &&
             /passes the guard/.test(sb.text) && sb.href === "https://codespaces.new/grassyhilltop/mantisclaw?quickstart=1" && sb.target === "_blank" && /noopener/.test(sb.rel) &&
             /free Codespaces hours/.test(sb.text) && /idle timeout/.test(sb.text) &&
-            sb.codes.includes("tools/sandbox_up.sh " + SERVER) && sb.codes.includes('nemoclaw mantis agent --agent main -m "Using the mantis tools, turn the depth map off"') &&
+            sb.codes.includes("tools/sandbox_up.sh " + SERVER) && sb.codes.includes('nemoclaw mantis agent --agent main --session-id "demo-$(date +%s)" -m "Using the mantis tools, turn the depth map off"') &&
             sb.codes.includes("tools/sandbox_up.sh " + SERVER + " arm_skill") && /watch this page/.test(sb.text), sb);
       check("real page: 'Copy token' puts the token on the clipboard, and the token is never written into the panel or the page",
             clip === token && !after.text.includes(token) && !after.html.includes(token) && !sb.text.includes(token) && /Copied/.test(after.label), [clip === token, after.label]);

@@ -146,7 +146,7 @@ async function main() {
   check('link: one click connects', s.st.connected && s.st.url === serverUrl && s.st.mode === 'local', s.st.connected);
   check('link: the token is kept in sessionStorage', !!s.ss && JSON.parse(s.ss).token === TOKEN && JSON.parse(s.ss).url === serverUrl);
   check('link: the token is not in localStorage or a cookie', !s.ls.includes(TOKEN) && !s.cookie.includes(TOKEN));
-  check('chip: connected, with the GPU (or that there is none) and the model', /^Agent: connected · .+ · fake/.test(s.chip), s.chip);
+  check('chip: connected, on this computer, with the GPU (or that there is none) and the model', /^Agent: connected · this computer · .+ · fake/.test(s.chip), s.chip);
   check('link: the token is not in the page\'s markup', !(await ev(() => document.documentElement.outerHTML)).includes(TOKEN));
   await page.reload({ waitUntil: 'load', timeout: 120000 });
   const again = await until(() => !!(window.Mantis && Mantis.link && Mantis.link.status.connected), null, 30000);

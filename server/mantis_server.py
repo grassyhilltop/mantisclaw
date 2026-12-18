@@ -30,6 +30,7 @@ import base64
 import hmac
 import json
 import os
+import platform
 import re
 import secrets
 import subprocess
@@ -185,13 +186,38 @@ def ollama(path, body=None, timeout=600):
     return json.load(urllib.request.urlopen(req, timeout=timeout))
 
 
+_mac_chip = []
+
+
 def gpu_info():
+    """The GPU the model runs on: "name, used MiB, total MiB" for NVIDIA, a name alone otherwise, None for none."""
     try:
         out = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.used,memory.total", "--format=csv,noheader"],
                              capture_output=True, text=True, timeout=10).stdout.strip()
-        return out or None
+        if out:
+            return out
     except Exception:
+        pass
+    # No NVIDIA GPU. Ollama says how much of a loaded model sits in GPU memory, on any kind of GPU (0: the processor).
+    vram = None
+    if not FAKE_LLM:
+        try:
+            tags = {A.model, A.vision_model} - {""}
+            sizes = [m.get("size_vram", 0) for m in ollama("/api/ps", timeout=3).get("models", []) if m.get("name") in tags or m.get("model") in tags]
+            vram = max(sizes) if sizes else None
+        except Exception:
+            pass
+    if vram == 0:
         return None
+    if sys.platform == "darwin" and platform.machine() == "arm64":   # Apple silicon: Ollama runs models on its GPU (Metal)
+        if not _mac_chip:
+            try:
+                _mac_chip.append(subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True,
+                                                timeout=5).stdout.strip() or "Apple")
+            except Exception:
+                _mac_chip.append("Apple")
+        return _mac_chip[0] + " GPU"
+    return "GPU" if vram else None
 
 
 _caps = {}

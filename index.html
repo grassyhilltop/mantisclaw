@@ -120,7 +120,7 @@ h2.sethead { font-size: clamp(18px, 2.2vw, 22px); color: var(--ink-2); }
 #ytHead { margin-top: 0; }                     /* section 1 right under the demo: its heading above the fold */
 .intro header p a { color: var(--accent); }
 .intro header p.byline { margin: 2px 0 0; text-align: center; font-size: 15px; color: var(--ink-2); }
-button.cta.s2go { padding: 9px 16px; gap: 8px; }
+#s2Msg[hidden] { display: none; }   /* §2's "Start my webcam", on its 3D view (.mwmsg would show it even when hidden) */
 .byrow { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 6px 16px; margin: 4px 0 2px; }
 .badges { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .badge { display: inline-flex; align-items: center; gap: 6px; padding: 5px 13px; border-radius: 999px; background: var(--ink); color: var(--bg);
@@ -646,11 +646,10 @@ button.danger { background: #b91c1c; color: #fff; border-color: #7f1d1d; font-we
           connected. No robot? The simulated arm below works with just the webcam.</figcaption>
       </figure>
       <div class="note secnote">
-        <p><button id="s2Cam" type="button" class="cta on s2go"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="14" height="14" rx="2"/><path d="M16 10l6-3v10l-6-3z"/></svg>Start the webcam here</button></p>
         <p>The live dashboard (Fig. 4): the webcam with the detector's boxes (Fig. 4a) and, with the World view on, its 3D
           view (4b); with the SO-101 connected, its wrist camera (4c), the 8×8 depth sensor on the wrist (4d), the arm in the
           3D view, the map its sensor builds, and the motion controls (World view card).</p>
-        <p><b>Webcam</b> starts it; <b>Pause</b> stops the models (the camera keeps playing) and <b>Run</b> starts them
+        <p><b>Start my webcam</b> on the 3D view (or <b>Webcam</b> below the views) starts it; <b>Pause</b> stops the models (the camera keeps playing) and <b>Run</b> starts them
           again. Starting here pauses section 1 and brings the 3D view back. While the arm is armed nothing here can be
           paused or handed over: its stops watch this analysis.</p>
       </div>
@@ -704,6 +703,7 @@ button.danger { background: #b91c1c; color: #fff; border-color: #7f1d1d; font-we
           <pre id="worldHud"></pre>
           <div id="worldMsg">Loading the world view…</div>
           <div class="pfig" id="worldFig">Fig. 4b</div>
+          <div class="mwmsg" id="s2Msg"><span><button id="s2Cam" type="button" class="cta on mwgo" title="Starts your webcam here: the detector, this 3D view and the arm's stops run in this tab"><span class="n" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-3v10l-6-3z"/></svg></span>Start my webcam</button></span></div>
         </div>
         <div class="world wslot" id="worldSlot" hidden><span>Fig. 4b · the 3D view is in section 1 (Fig. 2b) for now.<br><button id="btnBack" type="button">Run here</button></span></div>
         <div class="dpanel" id="wristPanel" hidden>
@@ -4475,6 +4475,10 @@ const stopFlashT = setInterval(() => { if (arm.mod && arm.mod.onHold) { arm.mod.
 
 $('btnCam').addEventListener('click', () => { remember('cam', true); startStream('cam'); });
 $('s2Cam').addEventListener('click', () => { $('btnCam').click(); $('duo').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
+setInterval(() => {   // §2's red button: on its 3D view while nothing runs here; gone once a source starts, back if it stops
+  const m = $('s2Msg'), show = $('world').parentElement === $('duo') && !mainSrc.kind;
+  if (m.hidden === show) m.hidden = !show;
+}, 400);
 $('btnRun').addEventListener('click', () => { if (active === 'main' && running) pauseMain(); else resumeMain(); });
 $('btnBack').addEventListener('click', resumeMain);
 $('btnYt').addEventListener('click', s1Toggle);
@@ -4910,7 +4914,7 @@ document.addEventListener('click', function (e) {
 </script>
 <!-- The agent's scripts, by absolute path (the base tag points every relative path at Fast Eyes). Each attaches to window.Mantis. -->
 <script src="/mantisclaw/mantis/actions.js?v=2026-12-17k"></script>
-<script src="/mantisclaw/mantis/link.js?v=2026-12-18c"></script>
+<script src="/mantisclaw/mantis/link.js?v=2026-12-18d"></script>
 <script src="/mantisclaw/mantis/remote.js?v=2026-12-17k"></script>
 <script src="/mantisclaw/mantis/cursor.js?v=2026-12-17k"></script>
 <script src="/mantisclaw/mantis/chat.js?v=2026-12-17k"></script>

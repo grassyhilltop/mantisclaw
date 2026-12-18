@@ -319,3 +319,26 @@ def test_the_first_start_makes_the_token_and_logs_no_link(tmp_path):
     token = tok.read_text().strip()
     assert len(token) >= 24 and (tok.stat().st_mode & 0o777) == 0o600
     assert "made a new token" in out and token not in out and "#u=" not in out
+
+
+def test_the_gpu_without_nvidia(M, monkeypatch):
+    # A Mac: no nvidia-smi, the model in GPU memory (Metal) as Ollama reports it, the chip's name from sysctl
+    def run(cmd, **kw):
+        if cmd[0] == "nvidia-smi":
+            raise FileNotFoundError(cmd[0])
+        return subprocess.CompletedProcess(cmd, 0, stdout="Apple M3 Max\n", stderr="")
+    vram = {"v": 3_000_000_000}
+    monkeypatch.setattr(M.subprocess, "run", run)
+    monkeypatch.setattr(M, "FAKE_LLM", False)
+    monkeypatch.setattr(M, "ollama", lambda path, body=None, timeout=600: {"models": [{"name": M.A.model, "size_vram": vram["v"]}]})
+    monkeypatch.setattr(M.sys, "platform", "darwin")
+    monkeypatch.setattr(M.platform, "machine", lambda: "arm64")
+    M._mac_chip.clear()
+    assert M.gpu_info() == "Apple M3 Max GPU"
+    vram["v"] = 0                                       # loaded on the processor only: no GPU, as it is
+    assert M.gpu_info() is None
+    vram["v"] = 3_000_000_000
+    monkeypatch.setattr(M.sys, "platform", "linux")     # another GPU (AMD, Intel): no name, but a GPU
+    monkeypatch.setattr(M.platform, "machine", lambda: "x86_64")
+    assert M.gpu_info() == "GPU"
+    M._mac_chip.clear()
