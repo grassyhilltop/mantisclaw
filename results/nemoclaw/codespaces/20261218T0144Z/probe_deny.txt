@@ -1,0 +1,7 @@
+tools/list (names)                                                 error Request was cancelled.
+tools/call set_depth on (allowed)                                  error Request was cancelled.
+tools/call arm_skill (denied by name)                              error Request was cancelled.
+tools/call mantis_do {action: arm_skill} (the old way around)      error Request was cancelled.
+tools/call mantis_do {action: set_depth} (mantis_do itself denied) error Request was cancelled.
+tools/call arm\u005fskill (escaped name)                           error Request was cancelled.
+tools/call mantis_actions (listing is still allowed)               error Request was cancelled.

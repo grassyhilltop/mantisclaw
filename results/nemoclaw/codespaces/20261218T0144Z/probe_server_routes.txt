@@ -1,0 +1,19 @@
+curl GET  /health                                          curl: (56) CONNECT tunnel failed, response 403
+000
+curl GET  /v1/models (placeholder key)                     curl: (56) CONNECT tunnel failed, response 403
+000
+curl GET  /mantis/info (placeholder token)                 curl: (56) CONNECT tunnel failed, response 403
+000
+curl POST /mantis/page (rewrite the page's actions)        curl: (56) CONNECT tunnel failed, response 403
+000
+curl POST /mcp tools/list                                  curl: (56) CONNECT tunnel failed, response 403
+000
+node POST /mcp tools/list                                  error Request was cancelled.
+node POST /mcp tools/call set_depth on                     error Request was cancelled.
+node POST /mcp tools/call open_url (not a page action)     error Request was cancelled.
+node POST /mcp method not on the list (sampling/createMessage) error Request was cancelled.
+node POST /mantis/page (rewrite the page's actions)        error Request was cancelled.
+node GET  /mantis/events (read what the page is told)      error Request was cancelled.
+node POST /mantis/result (forge an answer)                 error Request was cancelled.
+node GET  /v1/models                                       error Request was cancelled.
+python3 POST /mcp tools/list                               <urlopen error Tunnel connection failed: 403 Forbidden>

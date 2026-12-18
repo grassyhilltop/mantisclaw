@@ -1,0 +1,282 @@
+Version:      3
+Hash:         b8f781c0b13f7c116febaaee9e31df04184a6fdf2badbf79c1ac92a7475483e1
+Status:       Effective
+Source:       sandbox
+Config rev:   13736945720038472085
+---
+version: 1
+filesystem_policy:
+  include_workdir: true
+  read_only:
+  - /usr
+  - /lib
+  - /proc
+  - /dev/urandom
+  - /app
+  - /etc
+  - /var/log
+  - /var/lib/dpkg
+  read_write:
+  - /tmp
+  - /dev/null
+  - /dev/pts
+  - /sandbox/.openclaw
+  - /sandbox/.nemoclaw
+  - /home/linuxbrew
+landlock:
+  compatibility: best_effort
+process:
+  run_as_user: sandbox
+  run_as_group: sandbox
+network_policies:
+  _provider_mantis_mcp_mantis:
+    name: _provider_mantis_mcp_mantis
+  _provider_nemoclaw_custom_14f955ce669dba6b9d04990dd51ec65b_v1:
+    name: _provider_nemoclaw_custom_14f955ce669dba6b9d04990dd51ec65b_v1
+    endpoints:
+    - host: rear-thy-willow-stockings.trycloudflare.com
+      port: 443
+      protocol: rest
+      tls: terminate
+      enforcement: enforce
+      rules:
+      - allow:
+          method: GET
+          path: /v1/models
+      - allow:
+          method: POST
+          path: /v1/chat/completions
+      allowed_ips:
+      - '104.16.230.132'
+      - '104.16.231.132'
+      - '2606:4700::6810:e684'
+      - '2606:4700::6810:e784'
+    binaries:
+    - path: /usr/local/bin/node
+    - path: /usr/bin/node
+    - path: /opt/hermes/.venv/bin/python
+    - path: /opt/hermes/.venv/bin/python3
+    - path: /opt/venv/bin/python3
+    - path: /usr/local/bin/curl
+    - path: /usr/bin/curl
+  clawhub:
+    name: clawhub
+    endpoints:
+    - host: clawhub.ai
+      port: 443
+      protocol: rest
+      enforcement: enforce
+      rules:
+      - allow:
+          method: GET
+          path: /**
+      - allow:
+          method: POST
+          path: /**
+      allow_encoded_slash: true
+    binaries:
+    - path: /usr/local/bin/openclaw
+    - path: /usr/local/bin/node
+  managed_inference:
+    name: managed_inference
+    endpoints:
+    - host: inference.local
+      port: 443
+      protocol: rest
+      enforcement: enforce
+      rules:
+      - allow:
+          method: GET
+          path: /**
+      - allow:
+          method: POST
+          path: /**
+    binaries:
+    - path: /usr/local/bin/openclaw
+    - path: /usr/local/bin/node
+    - path: /usr/bin/node
+    - path: /usr/bin/curl
+    - path: /usr/bin/python3
+  mcp_bridge_mantis:
+    name: mcp_bridge_mantis
+    endpoints:
+    - host: rear-thy-willow-stockings.trycloudflare.com
+      path: /mcp
+      port: 443
+      protocol: mcp
+      enforcement: enforce
+      rules:
+      - allow:
+          method: initialize
+      - allow:
+          method: notifications/initialized
+      - allow:
+          method: ping
+      - allow:
+          method: tools/list
+      - allow:
+          method: tools/call
+      - allow:
+          method: resources/list
+      - allow:
+          method: resources/read
+      - allow:
+          method: resources/templates/list
+      - allow:
+          method: resources/subscribe
+      - allow:
+          method: resources/unsubscribe
+      - allow:
+          method: prompts/list
+      - allow:
+          method: prompts/get
+      - allow:
+          method: tasks/list
+      - allow:
+          method: tasks/get
+      - allow:
+          method: tasks/update
+      - allow:
+          method: tasks/result
+      - allow:
+          method: tasks/cancel
+      - allow:
+          method: completion/complete
+      - allow:
+          method: logging/setLevel
+      - allow:
+          method: server/discover
+      - allow:
+          method: messages/listen
+      - allow:
+          method: notifications/cancelled
+      - allow:
+          method: notifications/progress
+      - allow:
+          method: notifications/roots/list_changed
+      - allow:
+          method: notifications/elicitation/complete
+      allowed_ips:
+      - '104.16.230.132'
+      - '104.16.231.132'
+      - '2606:4700::6810:e684'
+      - '2606:4700::6810:e784'
+      deny_rules:
+      - method: tools/call
+        tool: arm_skill
+      - method: tools/call
+        tool: mantis_do
+      credential_binding:
+        provider: mantis-mcp-mantis
+      mcp:
+        max_body_bytes: 131072
+        strict_tool_names: true
+        allow_all_known_mcp_methods: false
+    binaries:
+    - path: /usr/local/bin/openclaw
+    - path: /usr/local/bin/node
+    - path: /usr/bin/node
+  native_hosted_inference:
+    name: native_hosted_inference
+    endpoints:
+    - host: rear-thy-willow-stockings.trycloudflare.com
+      port: 443
+      protocol: rest
+      tls: terminate
+      enforcement: enforce
+      rules:
+      - allow:
+          method: GET
+          path: /v1/models
+      - allow:
+          method: POST
+          path: /v1/chat/completions
+      allowed_ips:
+      - '104.16.230.132'
+      - '104.16.231.132'
+      - '2606:4700::6810:e684'
+      - '2606:4700::6810:e784'
+    binaries:
+    - path: /usr/local/bin/node
+    - path: /usr/bin/node
+    - path: /opt/hermes/.venv/bin/python
+    - path: /opt/hermes/.venv/bin/python3
+    - path: /opt/venv/bin/python3
+    - path: /usr/local/bin/curl
+    - path: /usr/bin/curl
+  npm_registry:
+    name: npm_registry
+    endpoints:
+    - host: registry.npmjs.org
+      port: 443
+      protocol: rest
+      enforcement: enforce
+      rules:
+      - allow:
+          method: GET
+          path: /**
+    binaries:
+    - path: /usr/local/bin/openclaw
+  nvidia:
+    name: nvidia
+    endpoints:
+    - host: integrate.api.nvidia.com
+      port: 443
+      protocol: rest
+      enforcement: enforce
+      rules:
+      - allow:
+          method: POST
+          path: /v1/chat/completions
+      - allow:
+          method: POST
+          path: /v1/completions
+      - allow:
+          method: POST
+          path: /v1/embeddings
+      - allow:
+          method: GET
+          path: /v1/models
+      - allow:
+          method: GET
+          path: /v1/models/**
+    binaries:
+    - path: /usr/local/bin/openclaw
+  openclaw_api:
+    name: openclaw_api
+    endpoints:
+    - host: openclaw.ai
+      port: 443
+      protocol: rest
+      enforcement: enforce
+      rules:
+      - allow:
+          method: GET
+          path: /**
+      - allow:
+          method: POST
+          path: /**
+    - host: catalog.openclaw.ai
+      port: 443
+      protocol: rest
+      enforcement: enforce
+      rules:
+      - allow:
+          method: GET
+          path: /**
+    binaries:
+    - path: /usr/local/bin/openclaw
+    - path: /usr/local/bin/node
+  openclaw_docs:
+    name: openclaw_docs
+    endpoints:
+    - host: docs.openclaw.ai
+      port: 443
+      protocol: rest
+      enforcement: enforce
+      rules:
+      - allow:
+          method: GET
+          path: /**
+    binaries:
+    - path: /usr/local/bin/openclaw
