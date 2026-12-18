@@ -1,0 +1,4 @@
+2026-12-18T06:11:26Z pulling nemotron-3.5-bolt:e2b
+2026-12-18T06:11:27Z installer sha256 53e8da61f16c5cc971a266e5e7d40eebbab08c264f98c03e59a868533456ce42 (checked), NemoClaw v0.0.148
+2026-12-18T06:11:27Z running the NemoClaw installer (about 8 minutes the first time)
+2026-12-18T06:16:13Z installed: nemoclaw v0.0.148, openshell 0.0.116
