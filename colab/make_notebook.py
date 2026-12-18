@@ -300,24 +300,44 @@ print(f"on this VM: without the token HTTP {a}   with the token HTTP {b}")
 assert (a, b) == (401, 200), "FAIL: the server must refuse a request without the token and answer one with it; no link is printed"
 done("start the server", t)
 print("PASS")
-print(f"\nYour link to the {PAGE_NAME} page (it holds the token: treat it like a password):\n\n  {PAGE_URL}#u={URL}&k={TOKEN}\n")
-print(f"The same agent on the {OTHER_NAME} page:  {OTHER_URL}#u={URL}&k={TOKEN}\n")
-print(f"Or paste on the page:  address {URL}   token {TOKEN}\n")
-# Cloudflare has to publish a new tunnel address before anyone can reach it: usually seconds, but on 17 Dec 2026 it
-# took about four minutes. The tunnel was started at the first cell; wait here until it answers, then say READY.
+def show_link(note=""):
+    print(f"\n{note}Your link to the {PAGE_NAME} page (it holds the token: treat it like a password):\n\n  {PAGE_URL}#u={URL}&k={TOKEN}\n")
+    print(f"The same agent on the {OTHER_NAME} page:  {OTHER_URL}#u={URL}&k={TOKEN}\n")
+    print(f"Or paste on the page:  address {URL}   token {TOKEN}\n", flush=True)
+def new_tunnel():
+    # A new Cloudflare quick tunnel, so a new address: Cloudflare sometimes takes many minutes to publish one, or never
+    # does (17 and 18 Dec 2026). The server, the models and the token stay as they are.
+    global URL
+    sh("pkill -x cloudflared"); time.sleep(1)
+    open("/content/cloudflared.log", "w").close()
+    subprocess.Popen(["cloudflared", "tunnel", "--no-autoupdate", "--url", "http://127.0.0.1:8765"], start_new_session=True,
+                     stdin=subprocess.DEVNULL, stdout=open("/content/cloudflared.log", "ab"), stderr=subprocess.STDOUT)
+    for _ in range(60):
+        m = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", open("/content/cloudflared.log").read())
+        if m: URL = m.group(0); return True
+        time.sleep(1)
+    return False
+show_link()
+# Cloudflare has to publish a new tunnel address before anyone can reach it: usually seconds, sometimes minutes. Wait
+# here until it answers, then say READY; an address that has not answered after 4 minutes is replaced (twice at most).
 print("Waiting until the tunnel answers (Cloudflare can take a few minutes to publish a new address) ...", flush=True)
-t, h, said = time.time(), 0, 0
-while time.time() - t < 480:
+t, h, said, since, renewed = time.time(), 0, 0, T0, 0
+while time.time() - t < 600:
     h = via_tunnel("/health")
     if h == 200: break
+    if time.time() - since > 240 and renewed < 2:
+        renewed += 1
+        if new_tunnel(): show_link(f"NEW LINK: Cloudflare had not published the last address after 4 minutes. Use this one instead.\n")
+        since = time.time()
+        continue
     if time.time() - said >= 30: print(f"  {time.time() - T0:.0f} s from the first cell: not reachable yet", flush=True); said = time.time()
     time.sleep(5)
 p = via_tunnel("/mantis/info") if h == 200 else 0
 done("the tunnel answers", t)
 TOTAL = time.time() - T0
 if (h, p) == (200, 401): print(f"\nREADY: the link above works now. Open it and click Connect.")
-else: print("\nWARNING: the tunnel still does not answer from this VM after 8 minutes. Try the link anyway; if the page "
-            "cannot connect, run this cell again (it keeps the same link).")
+else: print("\nWARNING: the tunnel still does not answer from this VM. Try the last link anyway (the page waits for it);"
+            " the last cell below keeps checking and prints a new link if the address never comes up.")
 print(f"\n=== Time to agent: {TOTAL:.0f} s from the first cell ===")
 for k, v in STEPS.items(): print(f"  {v:7.1f} s  {k}")
 json.dump({"time_to_agent_s": round(TOTAL), "steps_s": STEPS, "gpu": gpu, "model": MODEL, "prebuilt": bool(BG.get("art"))}, open("/content/mantis_timeline.json", "w"), indent=1)
@@ -392,7 +412,9 @@ print("PASS" if s.get("passed", 0) >= 28 else f"FAIL: {s['passed']} of {s['total
     md("""
 Leave the next cell running while you use the page. It prints a line every five minutes and **releases the VM** after
 `IDLE_MIN` minutes without a command, a question, a detection frame or an MCP call (a page left open does not count). Interrupt it to keep the VM without the idle release (the time
-limit from step 1 still applies).
+limit from step 1 still applies). It also watches the tunnel: if its address stops answering for a few minutes while
+nobody is using the page, it starts a new tunnel and prints a **NEW LINK** here (same server, same token). If the page
+cannot connect, look here for the newest link before running anything again.
 """),
     code(r'''
 from google.colab import runtime
@@ -408,6 +430,11 @@ while True:
         print(f"{time.strftime('%H:%M:%S')} UTC  up {int((time.time() - T0) / 60)} min  requests {s.get('stats', {})}  detector {(s.get('detector') or {}).get('backend')}  idle {idle:.0f} min", flush=True); shown = time.time()
     if idle >= IDLE_MIN:
         print(f"no request for {IDLE_MIN} minutes: releasing the VM"); break
+    # the tunnel too: if its address stops answering (six checks in a row, a few minutes), a new tunnel and a new link (printed here);
+    # never while the page is in use (a request in the last 3 minutes came through the tunnel, so it works)
+    tun_fail = 0 if time.time() - last < 180 or via_tunnel("/health") == 200 else globals().get("tun_fail", 0) + 1
+    if tun_fail >= 6 and new_tunnel():
+        show_link(f"{time.strftime('%H:%M:%S')} UTC  NEW LINK: the tunnel's address stopped answering. Use this one; the server and token are the same.\n"); tun_fail = 0
     time.sleep(30)
 runtime.unassign()
 '''),
