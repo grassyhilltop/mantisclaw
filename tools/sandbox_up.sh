@@ -68,7 +68,9 @@ cat <<MSG
 
 The sandbox is ready. Open the MantisClaw page, connect it to the same server, then ask the sandboxed agent:
 
-  nemoclaw $SANDBOX agent --agent main -m "Using the mantis tools, turn the depth map off and set the confidence to 0.8."
+  nemoclaw $SANDBOX agent --agent main --session-id "demo-\$(date +%s)" -m "Using the mantis tools, turn the depth map off and set the confidence to 0.8."
+
+(--session-id starts a fresh conversation each time: OpenClaw remembers the old one, and repeats what it said there.)
 
 If the page was not connected yet when this ran, refresh the tool list:  nemoclaw $SANDBOX mcp restart mantis
 MSG

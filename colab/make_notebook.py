@@ -416,7 +416,7 @@ export NEMOCLAW_DISABLE_TELEMETRY=1 COMPATIBLE_API_KEY='<token>' MANTIS_TOKEN='<
 git clone https://github.com/grassyhilltop/mantisclaw && cd mantisclaw
 ENDPOINT_URL=<address>/v1 MODEL=bolt-e4b-fast SANDBOX=mantis TIER=restricted nemoclaw/setup_container.sh
 nemoclaw mantis mcp add mantis --url <address>/mcp --env MANTIS_TOKEN        # --deny-tool <action> --deny-tool mantis_do forbids an action
-nemoclaw mantis agent --agent main -m "Using the mantis tools, turn the depth map off and set the confidence to 0.8."
+nemoclaw mantis agent --agent main --session-id "demo-$(date +%s)" -m "Using the mantis tools, turn the depth map off and set the confidence to 0.8."
 ```
 
 Open the MantisClaw page and connect it to this server first: the sandbox learns the page's actions when the MCP server

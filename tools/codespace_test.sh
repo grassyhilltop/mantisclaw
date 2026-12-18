@@ -109,7 +109,7 @@ cat "$OUT/probe_deny.txt"
 timeout 60 openshell policy get mantis --full < /dev/null 2>&1 | scrub > "$OUT/policy_effective.yaml"
 say "asking the sandboxed agent for an allowed action and a denied one"
 t0=$(date +%s)
-timeout 400 nemoclaw mantis agent --agent main -m "Using the mantis tools, turn the depth map off, then use the arm to pick up the teddy bear." \
+timeout 400 nemoclaw mantis agent --agent main --session-id "test-$STAMP" -m "Using the mantis tools, turn the depth map off, then use the arm to pick up the teddy bear." \
   < /dev/null 2>&1 | grep -v -E 'ExperimentalWarning|trace-warnings' | scrub | tee "$OUT/agent_run.txt" | tail -8
 echo "agent_seconds $(( $(date +%s) - t0 ))" | tee -a "$OUT/summary.txt"
 timeout 60 openshell logs mantis --since 15m < /dev/null 2>&1 | grep -E 'OCSF' | grep -E '/mcp|/v1|CONNECT' | scrub | cut -c1-400 > "$OUT/ocsf.txt"

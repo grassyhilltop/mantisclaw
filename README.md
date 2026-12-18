@@ -522,7 +522,8 @@ Then open the page, choose "This computer", and paste `http://127.0.0.1:8765` an
 ```bash
 tools/sandbox_up.sh https://<address>.trycloudflare.com            # asks for the token; add action names to deny them in OpenShell
                                                                    # (denying any action also denies mantis_do, which can name any action)
-nemoclaw mantis agent --agent main -m "Using the mantis tools, turn the depth map off and set the confidence to 0.8."
+nemoclaw mantis agent --agent main --session-id "demo-$(date +%s)" -m "Using the mantis tools, turn the depth map off and set the confidence to 0.8."
+# (a new --session-id each time: OpenClaw remembers a conversation and may repeat what it said there)
 ```
 
 **In a GitHub Codespace** (the connect panel's "A sandboxed agent" tab has all of this as buttons): open one from the badge

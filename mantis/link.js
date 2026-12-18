@@ -507,7 +507,8 @@
           cmd(`tools/sandbox_up.sh ${addr}`, 'mantisLinkSbUpCopy'),
           h('div', { class: 'mantis-link-row', style: 'margin-top:4px' }, tokenBtn)),
         h('li', {}, 'Ask the sandboxed agent for something, and watch this page:',
-          cmd('nemoclaw mantis agent --agent main -m "Using the mantis tools, turn the depth map off"', 'mantisLinkSbAskCopy'))),
+          cmd('nemoclaw mantis agent --agent main --session-id "demo-$(date +%s)" -m "Using the mantis tools, turn the depth map off"', 'mantisLinkSbAskCopy'),
+          h('span', { class: 'mantis-link-sub', text: 'A new --session-id each time starts a fresh conversation; OpenClaw remembers the old one and may repeat it.' }))),
       h('p', {}, h('b', { text: 'Optional:' }), ' have OpenShell itself refuse an action, here the arm:', cmd(`tools/sandbox_up.sh ${addr} arm_skill`, 'mantisLinkSbDenyCopy')),
       // the terminal commands a person needs again and again, so nobody has to remember them
       h('p', {}, h('b', { text: 'From your own computer\u2019s terminal' }), ' (GitHub CLI): open a shell in the Codespace, lighter than the browser editor on a slow connection:',
