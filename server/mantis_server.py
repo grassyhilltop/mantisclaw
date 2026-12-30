@@ -37,6 +37,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -122,10 +123,12 @@ def history_messages(history, manifest):
                   "result": str(a.get("result") or "Done.")[:200]}
                  for a in (nxt.get("actions") if isinstance(nxt.get("actions"), list) else [])[:4]
                  if isinstance(a, dict) and isinstance(a.get("name"), str)]
+        said = nxt.get("content") if isinstance(nxt.get("content"), str) else ""
+        if not calls and text_calls(said, manifest):     # a call written as text: shown as a call, never as that text
+            calls, said = [{**c, "result": "Done."} for c in text_calls(said, manifest)], ""
         if calls:
             verdicts = GUARD.check(POLICY, manifest, [{"name": c["name"], "args": c["args"]} for c in calls])
             calls = [c for c, v in zip(calls, verdicts) if v.get("allow")]
-        said = nxt.get("content") if isinstance(nxt.get("content"), str) else ""
         user = {"role": "user", "content": h["content"][:1000]}
         if calls:
             exchanges.append([user, {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": c["name"], "arguments": c["args"]}} for c in calls]}]
@@ -169,6 +172,63 @@ def enum_values(spec):
     return [v for v in spec.get("values") if isinstance(v, str)] if isinstance(spec.get("values"), list) else []
 
 
+# A call a model wrote as text instead of as a tool call: "set_mirror{on:true}", "call:set_confidence{value:0.8}",
+# "set_depth(on: false)", in the model's own tokens or not. Seen from Bolt E2B on a Mac (30 Dec 2026); once one is in
+# the history the model copies the form for every later turn, even "hello".
+TEXT_CALL = re.compile(r"(?:call:)?\s*([A-Za-z_][A-Za-z0-9_]*)\s*(\{[^{}]*\}|\([^()]*\))")
+
+
+def _text_value(v):
+    v = v.strip()
+    try:
+        return json.loads(v)
+    except ValueError:
+        pass
+    if v in ("True", "False", "None"):
+        return {"True": True, "False": False, "None": None}[v]
+    if v.startswith("[") and v.endswith("]"):
+        return [_text_value(x) for x in _split_top(v[1:-1]) if x.strip()]
+    return v.strip("'\"")
+
+
+def _split_top(s):
+    """s split at the commas that are not inside brackets or quotes."""
+    out, depth, quote, cur = [], 0, "", ""
+    for ch in s:
+        if quote:
+            quote = "" if ch == quote else quote
+        elif ch in "\"'":
+            quote = ch
+        elif ch in "[{(":
+            depth += 1
+        elif ch in "]})":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            out.append(cur); cur = ""; continue
+        cur += ch
+    return out + [cur]
+
+
+def text_calls(reply, manifest):
+    """The calls in a reply that is nothing but calls, written as text, to actions on the page's list (at most four);
+    [] for anything else, which stays words. What is read this way still goes through the guard and the page's check."""
+    names = {a.get("name") for a in (manifest or {}).get("actions", []) if isinstance(a, dict)}
+    s = re.sub(r"<\|?/?tool_call\|?>", " ", str(reply or "")).replace('<|"|>', '"').strip().strip("`").strip()
+    calls, pos = [], 0
+    for m in TEXT_CALL.finditer(s):
+        if s[pos:m.start()].strip(" \n,;") or m.group(1) not in names:
+            return []
+        inner, args = m.group(2)[1:-1].strip(), {}
+        for part in (_split_top(inner) if inner else []):
+            k, sep, v = part.partition(":") if ":" in part.split("=")[0] else part.partition("=")
+            if not sep or not k.strip().strip("'\""):
+                return []
+            args[k.strip().strip("'\"")] = _text_value(v)
+        calls.append({"name": m.group(1), "args": args})
+        pos = m.end()
+    return calls[:4] if calls and not s[pos:].strip(" \n,;.") else []
+
+
 def options(num_predict):
     o = {"num_ctx": A.num_ctx, "temperature": 0.2, "num_predict": num_predict}
     if A.draft >= 0:
@@ -187,6 +247,24 @@ def ollama(path, body=None, timeout=600):
 
 
 _mac_chip = []
+
+
+def ollama_trouble(tag=None, err=None):
+    """What is wrong between this server and Ollama, as a person would fix it; None when nothing is. With err (from a
+    request to Ollama) it says what that error means; without, it asks Ollama (at startup)."""
+    tag = tag or A.model
+    if err is None:
+        try:
+            names = {n for m in ollama("/api/tags", timeout=5).get("models", []) for n in (m.get("name"), m.get("model")) if n}
+        except Exception as e:
+            err = e
+        else:
+            return None if tag in names or tag + ":latest" in names else ollama_trouble(tag, urllib.error.HTTPError(A.ollama, 404, "", {}, None))
+    if isinstance(err, urllib.error.HTTPError):
+        return f"Ollama has no model called {tag}. In a terminal: ollama pull {tag}" if err.code == 404 else None
+    if isinstance(err, (urllib.error.URLError, ConnectionError, TimeoutError)):
+        return f"Ollama is not answering at {A.ollama}. Start the Ollama app, or in a terminal: ollama serve"
+    return None
 
 
 def gpu_info():
@@ -313,6 +391,10 @@ def chat(req):
         reply = (msg.get("content") or "").strip()
         calls = [{"name": c.get("function", {}).get("name"), "args": c.get("function", {}).get("arguments") or {}}
                  for c in (msg.get("tool_calls") or [])]
+        as_text = not calls and text_calls(reply, manifest)
+        if as_text:                                       # a call written as words: do it, and show no such words
+            log("chat: read a call the model wrote as text:", repr(reply[:80]))
+            calls, reply = as_text, ""
         dropped = not calls and bool(CLAIMS_DONE.match(reply))    # it says it acted and called nothing: do not pass that on
         if dropped:
             log("chat: dropped a reply that claimed an action without a call:", repr(reply[:80]))
@@ -323,6 +405,8 @@ def chat(req):
                   "tokens_per_s": round(d.get("eval_count", 0) / max(d.get("eval_duration", 1), 1) * 1e9, 1)}
         if dropped:
             timing["note"] = "the model said it was done without calling anything; that reply was dropped"
+        if as_text:
+            timing["note"] = "the model wrote its call as text; it was read as a call"
     verdicts = GUARD.check(POLICY, manifest, calls)
     actions, denied = [], []
     for c, v in zip(calls, verdicts):
@@ -774,6 +858,10 @@ class H(BaseHTTPRequestHandler):
             return self.send_json(400, {"error": "bad request: " + str(e)[:120]})
         except Exception as e:
             log("error", path, type(e).__name__, str(e)[:200])
+            fix = ollama_trouble(A.model if path == "/mantis/chat" else (A.vision_model or A.model), e) if path in ("/mantis/chat", "/mantis/look") else None
+            if fix:                                      # the model is not in Ollama, or Ollama is not running: say how to fix it
+                log(fix)
+                return self.send_json(503, {"error": fix})
             return self.send_json(502, {"error": type(e).__name__})
         return self.send_json(404, {"error": "not found"})
 
@@ -801,6 +889,9 @@ if __name__ == "__main__":
     threading.Thread(target=touch, daemon=True).start()
     log(f"mantisclaw server {VERSION} on {A.listen}; model {'fake' if FAKE_LLM else A.model}; guard {GUARD.backend}; "
         f"origins {sorted(ORIGINS)}")
+    trouble = None if FAKE_LLM else ollama_trouble()
+    if trouble:                                          # the page still connects; chat works once this is fixed
+        log("NOTE:", trouble, "(this server keeps running: no need to restart it)")
     srv = ThreadingHTTPServer((host, int(port)), H)     # listening from here on: the link below works at once
     if sys.stdout.isatty() and host in ("127.0.0.1", "localhost"):   # a person at a terminal (never into a log file)
         print(f"\nOpen the page, connected to this server (the link holds the token: keep it to yourself):\n\n"

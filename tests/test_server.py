@@ -342,3 +342,43 @@ def test_the_gpu_without_nvidia(M, monkeypatch):
     monkeypatch.setattr(M.platform, "machine", lambda: "x86_64")
     assert M.gpu_info() == "GPU"
     M._mac_chip.clear()
+
+
+def test_ollama_without_the_model_or_not_running_says_how_to_fix_it(M, monkeypatch):
+    import urllib.error
+    monkeypatch.setattr(M, "FAKE_LLM", False)
+    def no_model(path, body=None, timeout=600):
+        if path == "/api/tags":
+            return {"models": [{"name": "some-other:7b", "model": "some-other:7b"}]}
+        raise urllib.error.HTTPError(M.A.ollama + path, 404, "Not Found", {}, None)
+    monkeypatch.setattr(M, "ollama", no_model)
+    assert M.ollama_trouble() == "Ollama has no model called %s. In a terminal: ollama pull %s" % (M.A.model, M.A.model)
+    code, out = req("POST", "/mantis/chat", {"text": "depth off", "manifest": MAN, "state": {}})
+    assert code == 503 and out["error"] == "Ollama has no model called %s. In a terminal: ollama pull %s" % (M.A.model, M.A.model)
+    monkeypatch.setattr(M, "ollama", lambda path, body=None, timeout=600: {"models": [{"name": M.A.model}]})
+    assert M.ollama_trouble() is None
+    def down(path, body=None, timeout=600):
+        raise urllib.error.URLError(ConnectionRefusedError(61, "Connection refused"))
+    monkeypatch.setattr(M, "ollama", down)
+    assert M.ollama_trouble().startswith("Ollama is not answering at ")
+    code, out = req("POST", "/mantis/chat", {"text": "depth off", "manifest": MAN, "state": {}})
+    assert code == 503 and "Start the Ollama app, or in a terminal: ollama serve" in out["error"]
+
+
+def test_a_call_written_as_text_is_read_as_a_call(M, monkeypatch):
+    tc = lambda r: M.text_calls(r, MAN)
+    assert tc("set_mirror{on:true}") == [{"name": "set_mirror", "args": {"on": True}}]
+    assert tc("call:set_confidence{value:0.8}") == [{"name": "set_confidence", "args": {"value": 0.8}}]
+    assert tc("set_depth(on: false)") == [{"name": "set_depth", "args": {"on": False}}]
+    assert tc('<|tool_call>call:set_people_style{style:<|"|>body_mesh<|"|>}<tool_call|>') == [{"name": "set_people_style", "args": {"style": "body_mesh"}}]
+    assert tc("set_depth{on:false}\nset_mirror{on:true}") == [{"name": "set_depth", "args": {"on": False}}, {"name": "set_mirror", "args": {"on": True}}]
+    for words in ("hello", "Sure! set_mirror{on:true}", "set_mirror{on:true} for you", "not_an_action{on:true}", "set_mirror{true}", ""):
+        assert tc(words) == [], words
+    # in a turn: done, and no such words shown
+    monkeypatch.setattr(M, "FAKE_LLM", False)
+    monkeypatch.setattr(M, "ollama", lambda path, body=None, timeout=600: {"message": {"content": "set_mirror{on:true}"}, "eval_count": 5, "eval_duration": 10**8})
+    code, out = req("POST", "/mantis/chat", {"text": "turn on mirroring", "manifest": MAN, "state": {}})
+    assert code == 200 and out["reply"] == "" and [a["name"] for a in out["actions"]] == ["set_mirror"] and "as text" in out["timing"]["note"]
+    # in the history: shown to the model as a call, never as the text it might copy
+    h = M.history_messages([{"role": "user", "content": "mirror on"}, {"role": "assistant", "content": "set_mirror{on:true}"}], MAN)
+    assert h[1]["content"] == "" and h[1]["tool_calls"][0]["function"] == {"name": "set_mirror", "arguments": {"on": True}}

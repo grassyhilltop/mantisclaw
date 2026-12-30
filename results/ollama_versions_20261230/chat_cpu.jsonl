@@ -1,0 +1,6 @@
+{"ollama": "0.40.22", "asked": "turn on mirroring", "reply": "", "actions": [["set_mirror", {"on": true}]], "denied": [], "error": null, "s": 48}
+{"ollama": "0.40.22", "asked": "hello", "reply": "I cannot perform that action.", "actions": [], "denied": [], "error": null, "s": 2}
+{"ollama": "0.40.22", "asked": "turn the depth map off", "reply": "", "actions": [["set_depth", {"on": false}]], "denied": [], "error": null, "s": 4}
+{"ollama": "0.40.23", "asked": "turn on mirroring", "reply": "", "actions": [["set_mirror", {"on": true}]], "denied": [], "error": null, "s": 45}
+{"ollama": "0.40.23", "asked": "hello", "reply": "I cannot perform that action.", "actions": [], "denied": [], "error": null, "s": 2}
+{"ollama": "0.40.23", "asked": "turn the depth map off", "reply": "", "actions": [["set_depth", {"on": false}]], "denied": [], "error": null, "s": 4}

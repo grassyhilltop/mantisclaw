@@ -203,6 +203,7 @@
     if (code === "origin") return clip(msg, 220);                    // link.js says which --origins to start the server with
     if (status === 413) return "That was too much to send to the agent server.";
     if (status === 501) return "The agent server has no model for that." + (code === "server" && msg ? " " + clip(msg, 160) : "");
+    if (status === 503 && code === "server" && /^The server said: /.test(msg)) return clip(msg.replace(/^The server said: /, ""), 220);   // e.g. how to get the model into Ollama
     if (status >= 500) return "The agent server had a problem (" + status + "). Its model may still be loading.";
     if (status) return "The agent server answered with an error (" + status + ").";
     return "Something went wrong: " + clip(msg || "no details", 120);
